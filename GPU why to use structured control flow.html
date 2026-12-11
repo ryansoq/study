@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPU 為什麼要 structured control flow</title>
+<meta name="claude:search" content="An interactive explainer of why SIMT GPUs need structured control flow. Step through a warp of eight lanes executing if/else code in three scenarios — structured with a mask stack, unstructured goto without reconvergence info, and a structurized version with flag variables — and watch the active mask, lane utilization and subgroup results. Black, white and signal-red timetable style, text in Traditional Chinese and English.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 技術說明，冷靜、精確，像月台時刻表
+   IDEA: warp 的「執行時刻表」：每一列一個 issue 週期，每一欄一條 lane
+   PICTURE: 可逐步播放的 lane × step 格子，旁邊同步高亮程式碼與 mask stack
+   COLOUR and TYPE: 白/黑/信號紅 #e4002b、一個灰；Archivo 寬體 + Noto Sans TC + JetBrains Mono
+   LAYOUT: 左緣對齊、粗頂線、模擬器佔首屏大半，下面原因、後果、直覺對照 */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--mut:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#d9d9d9,#2c2c2c);--red:#e4002b;--soft:light-dark(#f3f3f3,#191919)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Archivo","Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1,h2{font-stretch:112%;font-weight:800;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:clamp(24px,3vw,32px);margin-bottom:16px}
+p{max-width:68ch}code,pre{font-family:"JetBrains Mono",monospace}
+.rule{border-top:8px solid var(--ink)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.hero{padding-bottom:12px}
+.hero p{font-size:17px;margin:14px 0 0}
+.hero b{color:var(--red)}
+</style>
+<header class="band hero rule">
+  <h1>Warp 只有一個 PC，分岔之後總得有人知道在哪裡會合</h1>
+  <p>GPU 的 32/64 條 lane 共用同一個 program counter。遇到 <code>if</code>，硬體只能把一部分 lane 的 exec mask 關掉、兩條路依序跑。<b>Structured control flow 的作用，就是把「mask 什麼時候打開回來」直接寫在程式結構裡。</b>你說的「thread 進出」沒錯，問題的核心就是 lane 離開 active set 之後，回來的那扇門在哪裡。</p>
+</header>
+
+<style>
+.sim{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:start}
+@media(max-width:760px){.sim{grid-template-columns:minmax(0,1fr)}}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.tabs button,.ctl button{font:600 15px "Archivo","Noto Sans TC",sans-serif;min-height:44px;padding:0 16px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.code{margin:0;background:var(--soft);padding:12px 0;font-size:14px;line-height:1.75;overflow-x:auto}
+.code div{padding:0 14px;white-space:pre;border-left:4px solid transparent}
+.code div.on{background:var(--ink);color:var(--bg);border-left-color:var(--red)}
+.code i{font-style:normal;color:var(--mut);display:inline-block;width:2.2em}
+.code div.on i{color:inherit}
+.code .cm{color:var(--mut)}.code div.on .cm{color:inherit;opacity:.75}
+.desc{font-size:15px;color:var(--mut);margin:12px 0 0}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.ctl .go{background:var(--red);border-color:var(--red);color:#fff}
+.grid{font-family:"JetBrains Mono",monospace;font-size:13px}
+.hd,.row{display:grid;grid-template-columns:3.2em repeat(8,minmax(0,1fr)) ;gap:4px;align-items:center;margin-bottom:4px}
+.hd span{text-align:center;color:var(--mut)}
+.row .ln{color:var(--mut)}
+.c{height:24px;border:1px solid var(--line)}
+.c.a{background:var(--ink);border-color:var(--ink)}
+.c.bad{background:var(--red);border-color:var(--red)}
+.row{animation:in .25s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(-4px)}}
+.note{min-height:3.2em;margin:12px 0;padding:10px 12px;border-left:4px solid var(--red);background:var(--soft);font-size:15px}
+.stk{font-family:"JetBrains Mono",monospace;font-size:13px;display:flex;flex-direction:column-reverse;gap:4px;margin-top:6px}
+.stk span{border:1px solid var(--ink);padding:2px 8px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px;border-top:2px solid var(--ink);padding-top:10px}
+.stats b{display:block;font-size:clamp(24px,4vw,36px);font-stretch:112%;line-height:1.1}
+.stats small{color:var(--mut);font-size:13px}
+.stats .bad b{color:var(--red)}
+.tiny{font-size:13px;color:var(--mut)}
+</style>
+<section class="band" aria-label="SIMT 模擬器">
+  <h2>動手跑一次：8 條 lane 的 warp</h2>
+  <div class="tabs" role="group" aria-label="情境">
+    <button id="t0" aria-pressed="true">A · Structured if/else</button>
+    <button id="t1" aria-pressed="false">B · Unstructured goto</button>
+    <button id="t2" aria-pressed="false">C · B 經過 structurize</button>
+  </div>
+  <div class="sim">
+    <div>
+      <pre class="code" id="code"></pre>
+      <p class="desc" id="desc"></p>
+    </div>
+    <div>
+      <div class="ctl">
+        <button id="prev">上一步</button>
+        <button id="next" class="go">下一步</button>
+        <button id="all">全部跑完</button>
+        <button id="reset">重設</button>
+      </div>
+      <div class="grid">
+        <div class="hd"><span>line</span><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span></div>
+        <div id="rows"></div>
+      </div>
+      <div class="note" id="note">按「下一步」開始。每一列是 warp issue 一次，黑格代表該 lane 在這一拍是 active 的。</div>
+      <div class="tiny">Mask stack（reconvergence 資訊，最上面是 top）</div>
+      <div class="stk" id="stk"></div>
+      <div class="stats">
+        <div><b id="sSteps">0</b><small>issue 次數</small></div>
+        <div><b id="sUtil">–</b><small>lane 利用率</small></div>
+        <div id="sBadBox"><b id="sBad">0</b><small>錯誤的 subgroupAdd</small></div>
+      </div>
+      <p class="tiny">示意模型：lane 0–2 滿足 <code>lane &lt; 3</code>，lane 7 在 B/C 會再分岔一次。<code>}</code> 這種 merge 標記不算一次 issue。</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.why{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:760px){.why{grid-template-columns:minmax(0,1fr)}}
+.chain{list-style:none;padding:0;margin:0;border-left:4px solid var(--ink)}
+.chain li{padding:8px 0 8px 18px;position:relative}
+.chain li::before{content:"";position:absolute;left:-10px;top:16px;width:16px;height:16px;background:var(--bg);border:4px solid var(--ink);border-radius:50%}
+.chain li:last-child::before{border-color:var(--red);background:var(--red)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{border-bottom:2px solid var(--ink);font-weight:700}
+</style>
+<section class="band rule" aria-label="根本原因">
+  <h2>根本原因：SIMD 硬體假裝自己是很多個 thread</h2>
+  <div class="why">
+    <ol class="chain">
+      <li>CPU thread 各有自己的 PC，想跳去哪裡就跳去哪裡，沒有「會合」這回事。</li>
+      <li>GPU 的 warp/wave 是<b>一個</b> PC，加上一個 N-bit 的 exec mask，lane 只是 SIMD 的一欄。</li>
+      <li>分岔的時候，硬體無法讓兩條路同時前進，只能先關掉一部分 lane 跑 A 路，再翻轉 mask 跑 B 路。</li>
+      <li>兩條路跑完之後，必須在某個點把 mask 合回來，否則之後的程式碼永遠只有一部分 lane 在跑。</li>
+      <li>這個點理論上就是分岔點的 immediate post-dominator（IPDOM）。Structured CF 把它<b>寫死在語法上</b>，不用分析，也不會有分析不出來的形狀。</li>
+    </ol>
+    <div class="scroll">
+      <table>
+        <thead><tr><th></th><th>CPU thread</th><th>GPU lane</th></tr></thead>
+        <tbody>
+          <tr><td>PC</td><td>每個 thread 一個</td><td>整個 warp 共用一個</td></tr>
+          <tr><td>分岔</td><td>各走各的</td><td>關掉 mask，兩條路依序跑</td></tr>
+          <tr><td>會合</td><td>不需要</td><td>必須有，而且要知道在哪裡</td></tr>
+          <tr><td>goto 的代價</td><td>一個 jump</td><td>可能永遠合不回來</td></tr>
+          <tr><td>實作例子</td><td>—</td><td>AMD 把 <code>exec</code> 存在 SGPR 再 restore；NVIDIA 用 <code>BSSY</code>/<code>BSYNC</code>（舊架構是 <code>SSY</code>/<code>SYNC</code>）標示會合點</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band rule" aria-label="沒有會怎樣">
+  <h2>沒有 structured CF 會怎樣</h2>
+  <table class="stack">
+    <thead><tr><th>層面</th><th>症狀</th><th>在模擬器 B 裡的樣子</th></tr></thead>
+    <tbody>
+      <tr><td>效能</td><td>lane 一直沒有會合，後面所有程式碼都用部分 mask 重複跑好幾次，利用率掉下來。</td><td>L4–L6 被跑了 2–3 次，利用率只有 55%</td></tr>
+      <tr><td>正確性</td><td><code>subgroupAdd</code>、<code>ballot</code>、quad derivative（<code>dFdx</code>）這類 cross-lane 運算，語意上要求一組 lane 是 converged 的。mask 不完整時，結果就是錯的。</td><td>三次 subgroupAdd 各自只加到 3、4、1 條 lane</td></tr>
+      <tr><td>Deadlock</td><td>在 divergent 區域裡放 barrier 或 spinlock：先跑的那組在等，另一組卻因為 PC 還沒輪到而永遠不會被排程。舊 NVIDIA 架構上的經典 hang。</td><td>如果把 L6 換成 barrier，lane 0–2 會卡住</td></tr>
+      <tr><td>編譯器</td><td>mask stack 深度、φ/merge 的位置、暫存器的 live range 都要靠全域分析。遇到 irreducible CFG 或多出口的情況，就得 structurize，代價是 flag 變數和複製的程式碼。</td><td>C 多了 <code>c</code>、<code>skip</code> 兩個 flag，換回 89% 利用率</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<style>
+.gut{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+@media(max-width:760px){.gut{grid-template-columns:minmax(0,1fr)}}
+.gut h3{font-size:19px;margin:0 0 6px;font-stretch:112%}
+</style>
+<section class="band rule" aria-label="直覺">
+  <h2>你的直覺「跟 thread 進出有關」：對，就是 SESE</h2>
+  <div class="gut">
+    <div>
+      <h3>進出的精確說法</h3>
+      <p>Single-entry single-exit 的意思是：每一條在 region 入口離開 active set 的 lane，保證只會從<b>同一扇出口</b>回來。所以出口那裡做一次 pop 就能恢復 mask。Unstructured 的 goto 等於允許 lane 從後門溜走，或從側門闖進來，mask stack 就對不上了。</p>
+      <p>Volta 之後 NVIDIA 有 independent thread scheduling，可以避開上面的 deadlock，但效能和 subgroup 正確性仍然需要明確的 convergence 點，所以編譯器還是會插 <code>BSSY</code>/<code>BSYNC</code>。</p>
+    </div>
+    <div>
+      <h3>比喻：只有一台遊覽車的旅行團</h3>
+      <p>整團只有一台車（一個 PC）。導遊可以把人分成兩組，先載 A 組去博物館，再載 B 組去市場（翻轉 mask）。但出發前一定要講好「三點在廣場集合」（merge point）。如果有人自己脫隊又沒約集合點（goto），車子不是得一趟一趟分開載到最後，就是停在原地等一個永遠不會回來的人（barrier deadlock）。</p>
+      <p>SPIR-V 的 <code>OpSelectionMerge</code>/<code>OpLoopMerge</code>、NIR 的 <code>nir_if</code>/<code>nir_loop</code>，就是把集合點寫在行程表上。</p>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const S=[
+{desc:'Structured：merge 點（第 5 行的 }）是語法的一部分。if 的時候 push，else 的時候翻轉 mask，到 merge 時 pop。',
+code:[['x = load()'],['if (lane < 3) {'],['  x = x * 2'],['} else {'],['  x = x + 1'],['}','// merge：pop mask'],['s = subgroupAdd(x)']],
+steps:[
+{l:0,m:'11111111',st:[],n:'所有 lane 都 active。'},
+{l:1,m:'11111111',st:['merge@5 → 11111111','else → 00011111'],n:'算出條件後 push 兩筆：會合點要恢復的完整 mask，以及 else 要用的 mask。'},
+{l:2,m:'11100000',st:['merge@5 → 11111111','else → 00011111'],n:'then 路：只有 lane 0–2 在跑。'},
+{l:4,m:'00011111',st:['merge@5 → 11111111'],n:'翻轉成 else 路：lane 3–7。'},
+{l:6,m:'11111111',st:[],ok:1,n:'在 } 那裡 pop，mask 全部打開回來。subgroupAdd 看到 8 條 lane ✓'}]},
+{desc:'Unstructured：goto 可以跳到任何地方，沒有寫明的 merge。這裡模擬「硬體沒有 reconvergence 資訊」：分岔出去的兩組各自跑到底。',
+code:[['x = load()'],['if (lane < 3) goto L4'],['x = x + 1'],['if (lane == 7) goto L6'],['L4: x = x * 2'],['y = x + 3'],['L6: s = subgroupAdd(x)']],
+steps:[
+{l:0,m:'11111111',st:[],n:'所有 lane 都 active。'},
+{l:1,m:'11111111',st:[],n:'分岔：lane 0–2 跳到 L4，lane 3–7 往下。沒有任何東西告訴硬體這兩組要在哪裡會合。'},
+{l:4,m:'11100000',st:[],n:'先跑 lane 0–2 這組。'},
+{l:5,m:'11100000',st:[],n:'還是只有 3 條 lane。'},
+{l:6,m:'11100000',st:[],bad:1,n:'✗ subgroupAdd 只加到 lane 0–2。其他 lane 還沒到這裡。'},
+{l:2,m:'00011111',st:[],n:'回頭跑 lane 3–7 這組。'},
+{l:3,m:'00011111',st:[],n:'又分岔一次：lane 7 跳到 L6。'},
+{l:4,m:'00011110',st:[],n:'L4 第二次被 issue。'},
+{l:5,m:'00011110',st:[],n:'L5 第二次被 issue。'},
+{l:6,m:'00011110',st:[],bad:1,n:'✗ 第二次 subgroupAdd，只有 4 條 lane。'},
+{l:6,m:'00000001',st:[],bad:1,n:'✗ 第三次，只有 lane 7。如果這行換成 barrier，第一組早就卡死在那裡了。'}]},
+{desc:'把 B 做 structurize（類似 LLVM StructurizeCFG）：goto 改寫成 flag 變數加上巢狀 if。每一個 if 都有明確的 merge。',
+code:[['x = load()'],['c = lane >= 3; skip = false','// 新增的 flag'],['if (c) {'],['  x = x + 1'],['  skip = (lane == 7)'],['}','// merge'],['if (!skip) {'],['  x = x * 2'],['  y = x + 3'],['}','// merge'],['s = subgroupAdd(x)']],
+steps:[
+{l:0,m:'11111111',st:[],n:'所有 lane 都 active。'},
+{l:1,m:'11111111',st:[],n:'代價 1：多算兩個 flag，多佔暫存器。'},
+{l:2,m:'11111111',st:['merge@5 → 11111111'],n:'push 會合點。'},
+{l:3,m:'00011111',st:['merge@5 → 11111111'],n:'lane 3–7 做 x+1。'},
+{l:4,m:'00011111',st:['merge@5 → 11111111'],n:'lane 7 設 skip。'},
+{l:6,m:'11111111',st:['merge@9 → 11111111'],n:'第 5 行 pop 完，全部 lane 會合，再進下一個 if。'},
+{l:7,m:'11111110',st:['merge@9 → 11111111'],n:'L4 只跑一次，lane 0–6 一起跑。'},
+{l:8,m:'11111110',st:['merge@9 → 11111111'],n:'L5 也只跑一次。'},
+{l:10,m:'11111111',st:[],ok:1,n:'pop，8 條 lane 全部到齊。subgroupAdd ✓'}]}];
+const $=id=>document.getElementById(id);
+let cur=0,k=0;
+function render(){
+  const sc=S[cur],done=sc.steps.slice(0,k),last=done[done.length-1];
+  $('code').innerHTML=sc.code.map((c,i)=>`<div class="${last&&last.l===i?'on':''}"><i>${i}</i>${esc(c[0])}${c[1]?` <span class="cm">${esc(c[1])}</span>`:''}</div>`).join('');
+  $('desc').textContent=sc.desc;
+  $('rows').innerHTML=done.map(s=>`<div class="row"><span class="ln">L${s.l}</span>${[...s.m].map(b=>`<span class="c ${b==='1'?(s.bad?'bad':'a'):''}"></span>`).join('')}</div>`).join('');
+  $('note').textContent=last?last.n:'按「下一步」開始。每一列是 warp issue 一次，黑格代表該 lane 在這一拍是 active 的。';
+  $('stk').innerHTML=last&&last.st.length?last.st.map(t=>`<span>${esc(t)}</span>`).join(''):`<span style="border-style:dashed;color:var(--mut)">${cur===1?'（沒有 reconvergence 資訊）':'空'}</span>`;
+  const act=done.reduce((a,s)=>a+[...s.m].filter(b=>b==='1').length,0);
+  $('sSteps').textContent=k;
+  $('sUtil').textContent=k?Math.round(act/(k*8)*100)+'%':'–';
+  const bad=done.filter(s=>s.bad).length;
+  $('sBad').textContent=bad;$('sBadBox').classList.toggle('bad',bad>0);
+  $('prev').disabled=k===0;$('next').disabled=k===sc.steps.length;
+  document.querySelectorAll('.tabs button').forEach((b,i)=>b.setAttribute('aria-pressed',i===cur));
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+[0,1,2].forEach(i=>$('t'+i).addEventListener('click',()=>{cur=i;k=0;render()}));
+$('next').addEventListener('click',()=>{if(k<S[cur].steps.length)k++;render()});
+$('prev').addEventListener('click',()=>{if(k>0)k--;render()});
+$('all').addEventListener('click',()=>{k=S[cur].steps.length;render()});
+$('reset').addEventListener('click',()=>{k=0;render()});
+document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('prev').click()});
+render();
+}
+</script>
+</body>
+</html>
