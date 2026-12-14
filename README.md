@@ -4,7 +4,7 @@ GPU 架構與 AI 模型的互動學習筆記。每一頁都是單一 HTML 檔，
 
 🌐 **線上瀏覽：<https://ryansoq.github.io/study/>**
 
-**快速目錄**：[從 Work-item 到 SM](https://ryansoq.github.io/study/) · [SIMT 分支機制](https://ryansoq.github.io/study/SIMT_COND.html) · [GPU 為什麼要 structured control flow](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) · [Transformer 解剖](https://ryansoq.github.io/study/Transformer%20.html)
+**快速目錄**：[從 Work-item 到 SM](https://ryansoq.github.io/study/) · [SIMT 分支機制](https://ryansoq.github.io/study/SIMT_COND.html) · [GPU 為什麼要 structured control flow](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) · [Transformer 解剖](https://ryansoq.github.io/study/Transformer%20.html) · [Attention 與全連接層](https://ryansoq.github.io/study/Attention_vs_FC.html)
 
 ## 頁面
 
@@ -14,6 +14,7 @@ GPU 架構與 AI 模型的互動學習筆記。每一頁都是單一 HTML 檔，
 | **SIMT 分支機制** | 同一段巢狀 `if / else`，逐步比較各家編譯器插入的指令與硬體狀態：NVIDIA SIMT stack 與 `BSSY` / `BSYNC`、AMD `EXEC` mask、PowerVR `CNDST` / `CNDEF` / `CNDEND` mask count、Mali `.reconverge`；另含迴圈與 waterfall 迴圈 | [開啟](https://ryansoq.github.io/study/SIMT_COND.html) |
 | **GPU 為什麼要 structured control flow** | warp 只有一個 PC，分岔後要有人知道在哪裡會合。用 8 條 lane 的 warp 實際跑一次，說明 SIMD 硬體「假裝成很多 thread」的根本原因、沒有 structured CF 會出什麼事，以及它和 SESE（單一入口、單一出口）的關係 | [開啟](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) |
 | **Transformer 解剖** | 用一句五個字的例子，把 Transformer 每一步的數字算給你看：token 與向量、attention、multi-head、MLP / 殘差 / LayerNorm、生成，以及參數、算力和 KV cache 的估算 | [開啟](https://ryansoq.github.io/study/Transformer%20.html) |
+| **Attention 與全連接層** | Attention 就是一個「當場算權重」的全連接層：可拖動 token 的互動示範、3 個 token 的小例子（改一個 token，A 整列跟著變、M 不動）、Transformer block 拆成一串 GEMM、fast weights / linear attention 的看法，以及 GPU 角度（prepack、動態 shape、FlashAttention 的 tile + online softmax） | [開啟](https://ryansoq.github.io/study/Attention_vs_FC.html) |
 
 ### 舊版
 
