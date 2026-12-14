@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>大力出奇蹟：Scaling Law 教學</title>
+<meta name="claude:search" content="A step-by-step teaching page about neural scaling laws for language models: Kaplan 2020 power laws, the Chinchilla compute-optimal rule of about 20 tokens per parameter, and a worked example on a tiny model. Includes an interactive log-log chart with sliders for model size and data size. Similar to a textbook chapter on LLM scaling.">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e8f5ee);--mist:light-dark(#eafaf2,#0f2219);--g:#00a862;--line:light-dark(#d7e9df,#1d3a2b);--sub:light-dark(#4b5b53,#9fb8aa);--acc:light-dark(#c2410c,#fb923c);--blue:light-dark(#2563eb,#60a5fa)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--g);color:#fff;padding:36px 16px 30px}
+.w{max-width:880px;margin:0 auto}
+h1{font:700 clamp(30px,6vw,46px)/1.1 "Space Grotesk","Noto Sans TC",sans-serif;margin:0 0 12px}
+header p{margin:0;max-width:64ch;font-size:17px}
+nav.scroll{display:flex;gap:14px;white-space:nowrap;padding:10px 16px;border-bottom:1px solid var(--line);font-size:15px}
+nav a{color:var(--ink)}
+main{padding:8px 16px 60px}
+h2{font:700 24px/1.25 "Space Grotesk","Noto Sans TC",sans-serif;margin:40px 0 8px}
+h2 b{color:var(--g)}
+.box{background:var(--mist);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}
+.f{font-family:ui-monospace,Consolas,monospace;font-size:15px;overflow-x:auto;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:center}
+th:first-child,td:first-child{text-align:start}
+.scroll{overflow-x:auto}
+svg{width:100%;height:340px;display:block}
+.ctl{display:grid;grid-template-columns:7em minmax(0,1fr) 7em;gap:10px;align-items:center;margin:8px 0}
+input[type=range]{width:100%;height:44px;accent-color:var(--g)}
+.out{font:700 22px "Space Grotesk",sans-serif}
+.sum{background:var(--g);color:#fff;border-radius:14px;padding:18px;font-size:18px}
+.note{font-size:13px;color:var(--sub)}
+footer{font-size:13px;color:var(--sub);text-align:center;padding:20px}
+@media(max-width:600px){table{font-size:13px}.ctl{grid-template-columns:5em minmax(0,1fr) 5.5em}}
+</style></head><body>
+<header><div class="w">
+<h1>大力出奇蹟：Scaling Law</h1>
+<p>模型越大、資料越多、算力越強，語言模型就越好。但「越好」是怎麼個好法？要大多少、要多少資料才划算？用兩篇論文、一張圖、一個小妹妹模型講清楚。</p>
+</div></header>
+<nav class="scroll"><a href="#s1">直覺</a><a href="#s2">冪律</a><a href="#s3">Kaplan 2020</a><a href="#s4">Chinchilla</a><a href="#s5">互動圖</a><a href="#s6">nami-lm</a><a href="#s7">限制</a></nav>
+<main class="w">
+
+<h2 id="s1"><b>1.</b> 直覺：三個旋鈕</h2>
+<p>訓練一個語言模型，能轉的大旋鈕只有三個：</p>
+<div class="scroll"><table>
+<tr><th>符號</th><th>是什麼</th><th>例子</th></tr>
+<tr><td><b>N</b></td><td>模型參數量</td><td>GPT-3：1750 億</td></tr>
+<tr><td><b>D</b></td><td>訓練看過的 token 數</td><td>Chinchilla：1.4 兆</td></tr>
+<tr><td><b>C</b></td><td>總算力（FLOPs）</td><td>大約 C ≈ 6·N·D</td></tr>
+</table></div>
+<p>為什麼是 6？每個 token 前向傳播大約 2N 次運算（每個參數一次乘、一次加），反向傳播大約是前向的 2 倍，合起來 6N。看 D 個 token 就是 6ND。</p>
+<p>Scaling law 想回答的是：<b>loss（模型猜錯的程度）怎麼隨 N、D、C 變化？</b></p>
+
+<h2 id="s2"><b>2.</b> 不是線性，是冪律</h2>
+<p>常聽到「放大就會變好」，但好的速度不是直線。它長這樣：</p>
+<div class="box f">L(N) = (N<sub>c</sub> / N)<sup>α</sup></div>
+<p>α 很小（約 0.076）。舉例：模型放大 <b>10 倍</b>，loss 只變成原本的 10<sup>−0.076</sup> ≈ <b>0.84 倍</b>，少 16%。再放大 10 倍，再少 16%。</p>
+<div class="box">
+冪律在一般座標上是彎的、越來越平（報酬遞減）；但把 x 和 y 都取 log，它就變成<b>一條直線</b>：<br>
+<span class="f">log L = α·log N<sub>c</sub> − α·log N</span><br>
+斜率就是 −α。論文裡那些漂亮直線圖，都是 log-log 圖。
+</div>
+
+<h2 id="s3"><b>3.</b> Kaplan 等人 2020（OpenAI）</h2>
+<p>〈Scaling Laws for Neural Language Models〉訓練了從幾千到十幾億參數的一大堆 Transformer，發現：</p>
+<ul>
+<li>loss 對 N、D、C 各自是冪律，橫跨 7 個數量級都很直。</li>
+<li>架構細節（層數 vs 寬度、head 數）影響很小，<b>總參數量才是主角</b>。</li>
+<li>大模型更「省資料」：同樣的 loss，大模型需要看的 token 比較少。</li>
+<li>他們的結論是：算力多了，大部分該拿去<b>放大模型</b>，資料只要增加一點。</li>
+</ul>
+<p>GPT-3（175B 參數、只看了 3000 億 token）就是照這個思路做的。</p>
+
+<h2 id="s4"><b>4.</b> Chinchilla 2022（DeepMind）：資料被低估了</h2>
+<p>Hoffmann 等人重做實驗，把學習率排程配合每次的訓練長度調好，結論改了：</p>
+<div class="box f">L(N, D) = E + A / N<sup>α</sup> + B / D<sup>β</sup>　　E=1.69, A=406.4, B=410.7, α=0.34, β=0.28</div>
+<ul>
+<li><b>E</b>：語言本身的不確定性，再大的模型也降不下去的地板。</li>
+<li><b>A/N<sup>α</sup></b>：模型太小造成的損失。</li>
+<li><b>B/D<sup>β</sup></b>：資料太少造成的損失。</li>
+</ul>
+<p>給定算力 C ≈ 6ND，要讓 L 最小，N 和 D 應該<b>差不多等比例</b>一起長。換算出來的經驗法則：</p>
+<div class="sum">每 1 個參數，配大約 20 個訓練 token。</div>
+<p>實證：Chinchilla（70B 參數，1.4 兆 token）用跟 Gopher（280B 參數，3000 億 token）差不多的算力，模型小 4 倍，卻全面打贏。</p>
+<div class="scroll"><table>
+<tr><th>模型</th><th>N</th><th>D</th><th>D/N</th><th>公式算出的 L</th></tr>
+<tr><td>Gopher</td><td>280B</td><td>300B</td><td>1.1</td><td>1.99</td></tr>
+<tr><td>Chinchilla</td><td>70B</td><td>1.4T</td><td>20</td><td><b>1.94</b></td></tr>
+</table></div>
+<p class="note">之後的 Llama 系列更進一步，刻意「過度訓練」小模型（D/N 遠大於 20），因為推論時小模型比較便宜：訓練多花一點，部署省很多。</p>
+
+<h2 id="s5"><b>5.</b> 互動圖：自己轉旋鈕</h2>
+<p>用 Chinchilla 的公式。x 軸是參數量 N（log），y 軸是 loss。每條線是固定資料量 D；綠色粗線是「D = 20N」的划算路線。</p>
+<div class="box">
+<svg id="ch" role="img" aria-label="Loss 隨參數量與資料量變化的 log-log 圖"></svg>
+<div class="ctl"><label for="n">參數 N</label><input id="n" type="range" min="5" max="12" step="0.1" value="9"><span id="nv" class="f"></span></div>
+<div class="ctl"><label for="d">資料 D</label><input id="d" type="range" min="4" max="13" step="0.1" value="10.3"><span id="dv" class="f"></span></div>
+<p style="margin:6px 0 0">loss = <span id="lv" class="out"></span>　<span id="why"></span></p>
+</div>
+<p>試試看：把 N 拉到最大、D 留很小，loss 會卡住，因為 B/D<sup>β</sup> 那一項降不下來。反過來也一樣。兩個一起長才有效。</p>
+
+<h2 id="s6"><b>6.</b> 套到我們的 nami-lm</h2>
+<div class="scroll"><table>
+<tr><th></th><th>nami-lm 現在</th><th>Chinchilla 建議</th></tr>
+<tr><td>參數 N</td><td>約 80 萬</td><td>80 萬</td></tr>
+<tr><td>訓練 token D</td><td>約 5.5 萬（150KB 語料）</td><td>約 1,600 萬</td></tr>
+<tr><td>D/N</td><td>0.07</td><td>20</td></tr>
+</table></div>
+<p>她的資料大概只有建議量的 <b>1/300</b>。所以她現在比較像在「背題」：每題看上百遍，背得很熟（評測 45/47），但沒看過的問題就亂接。</p>
+<ul>
+<li>把模型加大沒用（資料那一項卡著）。</li>
+<li>多練幾輪也有限（同一批資料重複看，效果會遞減）。</li>
+<li>最有效的一步：<b>擴大語料</b>，而且要乾淨、多樣。</li>
+</ul>
+<p class="note">注意：公式裡的常數是 Chinchilla 在它的資料和 tokenizer 上擬合出來的，不能直接拿來算 nami-lm 的 loss 數值；這裡只借用「比例」的觀念。</p>
+
+<h2 id="s7"><b>7.</b> 大力出奇蹟的限制</h2>
+<ul>
+<li><b>報酬遞減</b>：冪律代表每多一點進步，要多付出 10 倍成本。</li>
+<li><b>資料會用完</b>：網路上高品質文字有限，已經有研究估計幾年內會被用光，所以才有合成資料、多次重複訓練的研究。</li>
+<li><b>loss 不等於能力</b>：loss 平滑下降，但某些能力（像多步推理）看起來是突然出現的；也有研究認為那是評分方式造成的錯覺。</li>
+<li><b>品質會移動整條線</b>：資料清洗、去重複、更好的架構，不會改變斜率太多，但能讓整條線往下平移。</li>
+</ul>
+<p>Rich Sutton 2019〈The Bitter Lesson〉：七十年 AI 史，最後贏的總是「能吃更多算力的通用方法」，而不是人工的巧思。Scaling law 就是這句話的數學版。</p>
+
+<div class="sum">一句話：loss 隨模型、資料、算力冪律下降；模型和資料要一起長，大約每個參數配 20 個 token。</div>
+
+<h2>參考</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/2001.08361">Kaplan et al. 2020, Scaling Laws for Neural Language Models</a></li>
+<li><a href="https://arxiv.org/abs/2203.15556">Hoffmann et al. 2022, Training Compute-Optimal Large Language Models (Chinchilla)</a></li>
+<li><a href="http://www.incompleteideas.net/IncIdeas/BitterLesson.html">Sutton 2019, The Bitter Lesson</a></li>
+</ul>
+</main>
+<footer>Nami 🌊 · 數值依論文公式計算，互動圖僅示意</footer>
+<script>
+{
+const E=1.69,A=406.4,B=410.7,a=.34,b=.28;
+const L=(N,D)=>E+A/N**a+B/D**b;
+const fmt=x=>x>=1e12?(x/1e12).toFixed(1)+"T":x>=1e9?(x/1e9).toFixed(1)+"B":x>=1e6?(x/1e6).toFixed(1)+"M":x>=1e3?(x/1e3).toFixed(0)+"K":x.toFixed(0);
+const svg=document.getElementById("ch"),nI=document.getElementById("n"),dI=document.getElementById("d");
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function draw(){
+ const W=svg.clientWidth,H=340,p={l:44,r:12,t:12,b:34};
+ const x=lg=>p.l+(lg-5)/(12-5)*(W-p.l-p.r), y=v=>p.t+(1-(v-1.6)/(6-1.6))*(H-p.t-p.b);
+ const ink=css("--ink"),line=css("--line"),g="#00a862",sub=css("--sub");
+ let s="";
+ for(let e=5;e<=12;e++)s+=`<line x1="${x(e)}" x2="${x(e)}" y1="${p.t}" y2="${H-p.b}" stroke="${line}"/><text x="${x(e)}" y="${H-12}" fill="${sub}" font-size="12" text-anchor="middle">${fmt(10**e)}</text>`;
+ for(let v=2;v<=6;v++)s+=`<line x1="${p.l}" x2="${W-p.r}" y1="${y(v)}" y2="${y(v)}" stroke="${line}"/><text x="${p.l-6}" y="${y(v)+4}" fill="${sub}" font-size="12" text-anchor="end">${v}</text>`;
+ const path=f=>{let d="";for(let lg=5;lg<=12.001;lg+=.05){const v=Math.min(6,f(10**lg));d+=(d?"L":"M")+x(lg).toFixed(1)+","+y(v).toFixed(1)}return d};
+ [[5,"D=100K"],[8,"D=100M"],[11,"D=100B"],[13,"D=10T"]].forEach(([e,t],i)=>{
+  s+=`<path d="${path(N=>L(N,10**e))}" fill="none" stroke="${sub}" stroke-width="1.5" stroke-dasharray="${i%2?"5 4":""}"/>`;
+  const v=Math.min(6,L(1e12,10**e));s+=`<text x="${W-p.r-4}" y="${y(v)-5}" fill="${sub}" font-size="12" text-anchor="end">${t}</text>`;
+ });
+ s+=`<path d="${path(N=>L(N,20*N))}" fill="none" stroke="${g}" stroke-width="3.5"/><text x="${x(6.2)}" y="${y(L(10**6.2,20*10**6.2))-8}" fill="${g}" font-size="13" font-weight="700">D = 20N</text>`;
+ const pts=[[8e5,5.5e4,"nami-lm",css("--acc")],[7e10,1.4e12,"Chinchilla",g],[2.8e11,3e11,"Gopher",css("--blue")]];
+ pts.forEach(([N,D,t,c])=>{const v=Math.min(6,L(N,D));s+=`<circle cx="${x(Math.log10(N))}" cy="${y(v)}" r="5" fill="${c}"/><text x="${x(Math.log10(N))+8}" y="${y(v)-8}" fill="${c}" font-size="12" font-weight="700">${t}</text>`});
+ const N=10**+nI.value,D=10**+dI.value,v=L(N,D);
+ s+=`<circle cx="${x(+nI.value)}" cy="${y(Math.min(6,v))}" r="7" fill="none" stroke="${ink}" stroke-width="2.5"/>`;
+ svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.innerHTML=s;
+ document.getElementById("nv").textContent=fmt(N);document.getElementById("dv").textContent=fmt(D);
+ document.getElementById("lv").textContent=v.toFixed(2);
+ const tn=A/N**a,td=B/D**b;
+ document.getElementById("why").textContent=`模型項 ${tn.toFixed(2)}、資料項 ${td.toFixed(2)}，${tn>td*1.5?"卡在模型太小":td>tn*1.5?"卡在資料太少":"兩邊差不多，很划算"}（D/N = ${(D/N).toFixed(1)}）`;
+}
+nI.oninput=draw;dI.oninput=draw;
+const ro=new ResizeObserver(draw);ro.observe(svg);
+}
+</script></body></html>

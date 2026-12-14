@@ -4,7 +4,7 @@ GPU 架構與 AI 模型的互動學習筆記。每一頁都是單一 HTML 檔，
 
 🌐 **線上瀏覽：<https://ryansoq.github.io/study/>**
 
-**快速目錄**：[從 Work-item 到 SM](https://ryansoq.github.io/study/) · [SIMT 分支機制](https://ryansoq.github.io/study/SIMT_COND.html) · [GPU 為什麼要 structured control flow](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) · [Transformer 解剖](https://ryansoq.github.io/study/Transformer%20.html) · [Attention 與全連接層](https://ryansoq.github.io/study/Attention_vs_FC.html) · [Transformer 與矩陣差別](https://ryansoq.github.io/study/Transformer_vs_Matrix.html) · [「它」指的是誰？](https://ryansoq.github.io/study/Who_is_It_Attention.html)
+**快速目錄**：[從 Work-item 到 SM](https://ryansoq.github.io/study/) · [SIMT 分支機制](https://ryansoq.github.io/study/SIMT_COND.html) · [GPU 為什麼要 structured control flow](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) · [Transformer 解剖](https://ryansoq.github.io/study/Transformer%20.html) · [Attention 與全連接層](https://ryansoq.github.io/study/Attention_vs_FC.html) · [Transformer 與矩陣差別](https://ryansoq.github.io/study/Transformer_vs_Matrix.html) · [「它」指的是誰？](https://ryansoq.github.io/study/Who_is_It_Attention.html) · [大力出奇蹟：Scaling Law](https://ryansoq.github.io/study/Scaling_Law.html)
 
 ## 頁面
 
@@ -17,6 +17,7 @@ GPU 架構與 AI 模型的互動學習筆記。每一頁都是單一 HTML 檔，
 | **Attention 與全連接層** | Attention 就是一個「當場算權重」的全連接層：可拖動 token 的互動示範、3 個 token 的小例子（改一個 token，A 整列跟著變、M 不動）、Transformer block 拆成一串 GEMM、fast weights / linear attention 的看法，以及 GPU 角度（prepack、動態 shape、FlashAttention 的 tile + online softmax） | [開啟](https://ryansoq.github.io/study/Attention_vs_FC.html) |
 | **Transformer 與矩陣差別** | 回答「Transformer 不就是矩陣乘法嗎？」：分清矩陣／矩陣乘法／全連通層／Transformer 四個層次；XW 只混特徵不混詞；用「他」指小明還是球的例子看 Attention 依內容算權重；組成 Transformer block、為什麼不能只用一個大矩陣，附小測驗 | [開啟](https://ryansoq.github.io/study/Transformer_vs_Matrix.html) |
 | **「它」指的是誰？** | 用「有一隻貓，它在吃」一步步手算：純矩陣 x·W 看不到別的詞、固定混詞矩陣 M 只記位置（句子變長就錯）、Attention 用 query/key 依內容找「活的名詞」（貓拿 0.94，長句仍 0.86）；可切換短句／長句 | [開啟](https://ryansoq.github.io/study/Who_is_It_Attention.html) |
+| **大力出奇蹟：Scaling Law** | 模型、資料、算力三個旋鈕；loss 是冪律不是線性（log-log 才是直線）；Kaplan 2020 偏重放大模型、Chinchilla 2022 改成每參數約 20 token；可拖動 N、D 的互動圖；套到 nami-lm（資料只有建議量 1/300）；大力出奇蹟的限制 | [開啟](https://ryansoq.github.io/study/Scaling_Law.html) |
 
 ### 舊版
 
