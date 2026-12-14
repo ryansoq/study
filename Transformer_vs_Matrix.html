@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Transformer 與矩陣差別報告</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f4f6fb; --surface:#ffffff; --surface2:#eef1f8; --ink:#16203a; --muted:#5a657f;
+  --line:#d8deec; --blue:#2451d3; --blue-soft:#dbe4ff; --orange:#e86a17; --orange-soft:#ffe4d1;
+  --green:#0e7a5f; --green-soft:#d3f0e6; --code:#101a33; --code-ink:#e8edff;
+  --shadow:0 10px 30px rgba(22,32,58,.08);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0d1220; --surface:#161e33; --surface2:#1c2742; --ink:#eef1fb; --muted:#a7b1c9;
+    --line:#2c3a5c; --blue:#7d9bff; --blue-soft:#26355e; --orange:#ffa25e; --orange-soft:#4a2c17;
+    --green:#4fd3ae; --green-soft:#173d33; --code:#0a0f1e; --code-ink:#e8edff;
+    --shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto} *{transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Noto Sans TC",system-ui,sans-serif;line-height:1.75;font-size:16.5px;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));}
+button{min-height:40px;font:inherit;cursor:pointer}
+.wrap{max-width:940px;margin:0 auto;padding:0 20px 72px}
+h1,h2,h3{font-family:"Noto Serif TC",serif;line-height:1.35}
+h2{font-size:clamp(24px,4.5vw,32px);margin:0 0 14px}
+h3{font-size:19px;margin:26px 0 8px}
+p{margin:10px 0}
+.mono{font-family:"JetBrains Mono",monospace}
+.muted{color:var(--muted)}
+section{margin-top:56px}
+.sec-num{display:inline-block;font-family:"JetBrains Mono",monospace;font-weight:700;font-size:13px;
+  color:var(--blue);background:var(--blue-soft);border-radius:999px;padding:2px 12px;margin-bottom:10px}
+
+/* Hero */
+.hero{padding:52px 0 8px}
+.hero .q{font-size:15px;color:var(--muted);margin:0 0 10px}
+.hero h1{font-size:clamp(30px,6.5vw,48px);margin:0 0 18px;font-weight:900}
+.hero h1 .hl-b{color:var(--blue)} .hero h1 .hl-o{color:var(--orange)}
+.answer{background:var(--surface);border:1px solid var(--line);border-radius:18px;
+  padding:22px 24px;box-shadow:var(--shadow);font-size:18px}
+.answer strong{color:var(--blue)}
+.answer .o{color:var(--orange);font-weight:700}
+.analogy{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.analogy .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.analogy .card b{display:block;font-size:17px;margin-bottom:4px}
+.analogy .card p{margin:0;color:var(--muted);font-size:15px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.toc a{color:var(--ink);text-decoration:none;background:var(--surface);border:1px solid var(--line);
+  border-radius:999px;padding:8px 16px;font-size:14.5px;min-height:40px;display:inline-flex;align-items:center}
+.toc a:hover{border-color:var(--blue);color:var(--blue)}
+
+/* Layers diagram */
+.layers{display:grid;gap:10px;margin:20px 0}
+.layer{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:center;
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+.layer .name{font-weight:900;font-size:17px}
+.layer .desc{color:var(--muted);font-size:15px}
+.layer .tag{font-family:"JetBrains Mono",monospace;font-size:12.5px;color:var(--blue);
+  background:var(--blue-soft);border-radius:6px;padding:1px 8px;margin-left:8px;white-space:nowrap}
+.layer.top{border-color:var(--orange);background:var(--orange-soft)}
+.layer.top .tag{color:var(--orange);background:var(--surface)}
+
+/* Matrix rendering */
+.mat{display:inline-grid;gap:4px;padding:10px 14px;position:relative;vertical-align:middle;
+  font-family:"JetBrains Mono",monospace;font-size:15px;text-align:center}
+.mat::before,.mat::after{content:"";position:absolute;top:0;bottom:0;width:8px;
+  border:2px solid var(--muted)}
+.mat::before{left:0;border-right:none;border-radius:6px 0 0 6px}
+.mat::after{right:0;border-left:none;border-radius:0 6px 6px 0}
+.mat .cell{background:var(--surface2);border-radius:6px;padding:4px 10px;min-width:44px}
+.mat .cell.hot{background:var(--orange-soft);color:var(--orange);font-weight:700}
+.mat .cell.cool{background:var(--blue-soft);color:var(--blue);font-weight:700}
+.eq{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:16px 0;
+  background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.eq .op{font-family:"JetBrains Mono",monospace;font-size:20px;font-weight:700;color:var(--muted)}
+.eq .lbl{font-size:13px;color:var(--muted);text-align:center}
+.eq .col{display:flex;flex-direction:column;align-items:center;gap:2px}
+
+.callout{border-radius:16px;padding:18px 22px;margin:20px 0;background:var(--green-soft)}
+.callout b{color:var(--green)}
+.callout.warn{background:var(--orange-soft)} .callout.warn b{color:var(--orange)}
+.callout p{margin:4px 0}
+
+/* Interactive demo */
+.demo{background:var(--surface);border:1px solid var(--line);border-radius:18px;
+  padding:22px;box-shadow:var(--shadow);margin:20px 0}
+.demo h3{margin-top:0}
+.slider-row{display:grid;grid-template-columns:110px 1fr 52px;align-items:center;gap:12px;margin:12px 0}
+.slider-row label{font-family:"JetBrains Mono",monospace;font-weight:700}
+.slider-row output{font-family:"JetBrains Mono",monospace;text-align:right;font-weight:700;color:var(--blue)}
+input[type=range]{width:100%;height:40px;accent-color:var(--blue)}
+.result-line{font-family:"JetBrains Mono",monospace;font-size:15.5px;background:var(--code);
+  color:var(--code-ink);border-radius:12px;padding:14px 18px;margin-top:14px;line-height:1.9;overflow-wrap:anywhere}
+.result-line .o{color:#ffb27d} .result-line .b{color:#9db8ff}
+
+/* Attention demo */
+.seg{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.seg button{border:1.5px solid var(--line);background:var(--surface2);color:var(--ink);
+  border-radius:999px;padding:8px 18px;font-weight:700}
+.seg button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.sentence{font-size:clamp(19px,4.5vw,25px);font-weight:900;text-align:center;margin:18px 0 6px;line-height:1.6}
+.sentence .tok{border-radius:10px;padding:2px 10px;background:var(--surface2)}
+.sentence .tok.focus{background:var(--orange-soft);color:var(--orange)}
+.sentence .tok.src{background:var(--blue-soft);color:var(--blue)}
+.bars{display:grid;gap:10px;margin:18px 0}
+.bar-row{display:grid;grid-template-columns:64px 1fr 64px;align-items:center;gap:12px}
+.bar-row .who{font-weight:700;text-align:right}
+.bar-track{background:var(--surface2);border-radius:999px;height:22px;overflow:hidden}
+.bar-fill{height:100%;background:var(--blue);border-radius:999px;transition:width .5s ease}
+.bar-fill.self{background:var(--orange)}
+.bar-row .pct{font-family:"JetBrains Mono",monospace;font-weight:700}
+
+/* Block diagram */
+.block-diagram{display:grid;gap:0;max-width:520px;margin:22px auto}
+.bd-box{background:var(--surface);border:1.5px solid var(--line);border-radius:14px;
+  padding:13px 18px;text-align:center}
+.bd-box b{font-size:16.5px}
+.bd-box small{display:block;color:var(--muted);font-size:13.5px;line-height:1.55}
+.bd-box.attn{border-color:var(--orange);background:var(--orange-soft)}
+.bd-box.ffn{border-color:var(--blue);background:var(--blue-soft)}
+.bd-arrow{text-align:center;color:var(--muted);font-size:18px;line-height:1.5}
+.bd-note{text-align:center;color:var(--muted);font-size:14px;margin-top:10px}
+
+/* Comparison table -> cards on mobile */
+.cmp{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);
+  border-radius:16px;overflow:hidden;font-size:15px}
+.cmp th,.cmp td{padding:13px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.cmp th{background:var(--surface2);font-size:15.5px}
+.cmp tr:last-child td{border-bottom:none}
+.cmp td:first-child{font-weight:700;white-space:nowrap}
+
+/* Quiz */
+.quiz{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:22px;margin:16px 0}
+.quiz p.q{font-weight:700;margin-top:0}
+.quiz .opts{display:grid;gap:8px}
+.quiz .opts button{text-align:left;border:1.5px solid var(--line);background:var(--surface2);
+  color:var(--ink);border-radius:12px;padding:10px 16px}
+.quiz .opts button.correct{border-color:var(--green);background:var(--green-soft)}
+.quiz .opts button.wrong{border-color:var(--orange);background:var(--orange-soft)}
+.quiz .why{display:none;margin-top:12px;color:var(--muted);font-size:15px}
+.quiz .why.show{display:block}
+
+footer{margin-top:64px;padding-top:22px;border-top:1px solid var(--line);color:var(--muted);font-size:14.5px}
+@media (max-width:640px){
+  .analogy{grid-template-columns:1fr}
+  .layer{grid-template-columns:1fr;gap:2px}
+  .cmp,.cmp tbody,.cmp tr,.cmp td{display:block;width:100%}
+  .cmp thead{display:none}
+  .cmp tr{border-bottom:1px solid var(--line);padding:8px 0}
+  .cmp td{border-bottom:none;padding:5px 16px}
+  .cmp td::before{content:attr(data-h) "：";font-weight:700;color:var(--muted)}
+  .cmp td:first-child::before{content:""}
+  .cmp td:first-child{font-size:16.5px}
+  .bar-row{grid-template-columns:52px 1fr 56px}
+  .slider-row{grid-template-columns:84px 1fr 44px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="q">你的問題：Transformer 可以用矩陣處理或表示嗎？它內部應該就是這樣實作的，那兩者差在哪？矩陣乘法不也是一種全連通模型嗎？</p>
+  <h1><span class="hl-b">矩陣</span>是零件，<br><span class="hl-o">Transformer</span> 是整台機器</h1>
+  <div class="answer">
+    <p style="margin:0">你的直覺是對的：Transformer 內部幾乎全部是矩陣乘法，參數也幾乎都存在矩陣裡。但<strong>矩陣乘法的權重是訓練完就固定的</strong>，而 Transformer 的關鍵一步——Attention——會<span class="o">看著這次的輸入，即時算出一張新的權重矩陣</span>再來相乘。差別不在「有沒有用矩陣」，而在「權重是誰決定的、什麼時候決定的」。</p>
+  </div>
+  <div class="analogy">
+    <div class="card"><b>矩陣乘法 = 固定推桿的混音台</b><p>每個輸出是所有輸入的加權總和，推桿位置（權重）事先調好，之後不管播什麼歌，比例都一樣。</p></div>
+    <div class="card"><b>Transformer = 會聽現場的混音師</b><p>他先聽這首歌（算 Q、K 的相似度），再即時決定每個音軌要推多大（Attention 權重），每首歌調法都不同。</p></div>
+  </div>
+  <nav class="toc" aria-label="目錄">
+    <a href="#levels">1 先分清楚層次</a>
+    <a href="#fc">2 矩陣乘法＝全連通</a>
+    <a href="#mix">3 它只混特徵、不混詞</a>
+    <a href="#attn">4 Attention 的魔法</a>
+    <a href="#block">5 組成 Transformer</a>
+    <a href="#why">6 為什麼不能只用一個大矩陣</a>
+    <a href="#quiz">7 小測驗</a>
+  </nav>
+</header>
+
+<section id="levels">
+  <span class="sec-num">01</span>
+  <h2>先分清楚：這是四個不同層次的東西</h2>
+  <p>會覺得混淆，是因為「矩陣」「矩陣乘法」「全連通層」「Transformer」常被混在一起講。它們其實是不同層次：</p>
+  <div class="layers">
+    <div class="layer top"><div class="name">Transformer<span class="tag">完整架構</span></div><div class="desc">一整套模型設計：Attention + 全連通層 + 殘差連接 + 正規化，堆疊很多層。GPT、Claude 都是它。</div></div>
+    <div class="layer"><div class="name">全連通層<span class="tag">模型元件</span></div><div class="desc">神經網路裡的一層：每個輸出都連到每個輸入。數學上就是一次矩陣乘法加偏置。</div></div>
+    <div class="layer"><div class="name">矩陣乘法<span class="tag">運算</span></div><div class="desc">一種計算方式：把輸入向量依權重混合成輸出向量。</div></div>
+    <div class="layer"><div class="name">矩陣<span class="tag">資料結構</span></div><div class="desc">一張數字表格，用來存放權重、或存放一排詞的向量。它本身不做任何事。</div></div>
+  </div>
+  <p>所以「Transformer 可以用矩陣表示嗎？」——<b>可以，而且它就是這樣實作的</b>：輸入是一張矩陣（每列一個詞的向量），權重是好幾張矩陣，中間每一步都是矩陣運算。就像「汽車可以用螺絲和鋼板表示嗎？」可以，但汽車 ≠ 一塊鋼板，差別在<b>怎麼組裝</b>，以及其中有一個零件（Attention）會依輸入改變行為。</p>
+</section>
+
+<section id="fc">
+  <span class="sec-num">02</span>
+  <h2>你說得對：矩陣乘法就是全連通層</h2>
+  <p>假設輸入有 2 個數字 <span class="mono">x = [x₁, x₂]</span>，想得到 3 個輸出。全連通層的做法是每個輸出都把兩個輸入各乘一個權重再加起來——這寫成矩陣就是：</p>
+  <div class="eq">
+    <div class="col"><div class="mat" style="grid-template-columns:repeat(2,auto)"><span class="cell">x₁</span><span class="cell">x₂</span></div><div class="lbl">輸入 x（1×2）</div></div>
+    <span class="op">×</span>
+    <div class="col"><div class="mat" style="grid-template-columns:repeat(3,auto)"><span class="cell cool">2</span><span class="cell cool">0</span><span class="cell cool">1</span><span class="cell cool">1</span><span class="cell cool">3</span><span class="cell cool">−1</span></div><div class="lbl">權重 W（2×3，訓練學到的）</div></div>
+    <span class="op">=</span>
+    <div class="col"><div class="mat" style="grid-template-columns:repeat(3,auto)"><span class="cell hot" id="y1">5</span><span class="cell hot" id="y2">3</span><span class="cell hot" id="y3">1</span></div><div class="lbl">輸出 y（1×3）</div></div>
+  </div>
+  <p>展開來看，每個輸出都是「全部輸入」的加權總和——這正是「全連通」的意思：</p>
+  <div class="result-line" id="expand">y₁ = 2·x₁ + 1·x₂<br>y₂ = 0·x₁ + 3·x₂<br>y₃ = 1·x₁ − 1·x₂</div>
+
+  <div class="demo">
+    <h3>動手玩：改輸入，看輸出怎麼變</h3>
+    <div class="slider-row"><label for="sx1">x₁ =</label><input type="range" id="sx1" min="-3" max="3" step="0.5" value="2"><output id="ox1">2.0</output></div>
+    <div class="slider-row"><label for="sx2">x₂ =</label><input type="range" id="sx2" min="-3" max="3" step="0.5" value="1"><output id="ox2">1.0</output></div>
+    <div class="result-line" id="demo-out"></div>
+    <p class="muted" style="margin-bottom:0">注意：不管你怎麼拉滑桿，W 裡的 2、0、1、1、3、−1 <b>永遠不變</b>。權重在訓練結束後就固定了，推論時只是拿來乘。這就是純矩陣乘法的本質：<b>一張固定的混合配方</b>。</p>
+  </div>
+</section>
+
+<section id="mix">
+  <span class="sec-num">03</span>
+  <h2>關鍵限制：XW 只混「特徵」，不混「詞」</h2>
+  <p>處理句子時，輸入矩陣 X 是「每列一個詞、每行一個特徵」。拿它乘上權重 W 時，發生的是：</p>
+  <div class="eq">
+    <div class="col"><div class="mat" style="grid-template-columns:repeat(2,auto)"><span class="cell">小明</span><span class="cell">·</span><span class="cell">拿</span><span class="cell">·</span><span class="cell">球</span><span class="cell">·</span><span class="cell">他</span><span class="cell">·</span></div><div class="lbl">X：4 個詞 × 特徵</div></div>
+    <span class="op">×</span>
+    <div class="col"><div class="mat" style="grid-template-columns:repeat(2,auto)"><span class="cell cool">w</span><span class="cell cool">w</span><span class="cell cool">w</span><span class="cell cool">w</span></div><div class="lbl">固定的 W</div></div>
+    <span class="op">=</span>
+    <div class="col"><div class="mat" style="grid-template-columns:repeat(2,auto)"><span class="cell hot">小明′</span><span class="cell hot">·</span><span class="cell hot">拿′</span><span class="cell hot">·</span><span class="cell hot">球′</span><span class="cell hot">·</span><span class="cell hot">他′</span><span class="cell hot">·</span></div><div class="lbl">每個詞各自被加工</div></div>
+  </div>
+  <p>每一列（每個詞）是<b>獨立</b>乘上同一個 W 的：「他」那一列的輸出，完全不知道前面有「小明」和「球」。W 混合的是<b>一個詞內部的特徵</b>（把特徵重新組合），但詞與詞之間<b>沒有任何資訊交流</b>。</p>
+  <div class="callout warn"><p><b>問題來了：</b>「他」指的是小明還是球？光靠 XW 永遠答不出來，因為答案取決於上下文——而上下文正是它看不到的東西。語言理解最需要的，恰恰是詞與詞之間的交流。</p></div>
+</section>
+
+<section id="attn">
+  <span class="sec-num">04</span>
+  <h2>Attention：先算一張「依內容而定」的矩陣，再相乘</h2>
+  <p>Attention 的做法分兩步。第一步，讓每個詞用自己的向量去「查詢」其他詞，算出相關程度，得到一張權重矩陣 A；第二步，用 A 去混合所有詞的內容向量 V：</p>
+  <div class="result-line">A = softmax( Q·K<sup>T</sup> / √d )　<span class="b">← A 是從這次輸入即時算出來的！</span><br>輸出 = A · V　<span class="o">← 這一步仍然是矩陣乘法</span></div>
+  <p>其中 Q、K、V 本身也是 X 乘上固定權重 W<sub>q</sub>、W<sub>k</sub>、W<sub>v</sub> 得到的。所以 Attention 不是不用矩陣，而是<b>多了一步：用輸入自己算出混合權重</b>。</p>
+
+  <h3>簡單例子：「他」到底指誰？</h3>
+  <p>為了好算，我們把數字簡化。假設「人物」特徵是 <span class="mono">[10, 0]</span>、「物品」特徵是 <span class="mono">[0, 10]</span>。切換下面兩句話，看代名詞的 Attention 權重怎麼跟著內容改變：</p>
+
+  <div class="demo">
+    <div class="seg" role="group" aria-label="選擇句子">
+      <button id="btn-a" aria-pressed="true">句子 A：小明拿球，他笑了</button>
+      <button id="btn-b" aria-pressed="false">句子 B：球掉下來，它滾走了</button>
+    </div>
+    <div class="sentence" id="sentence"></div>
+    <p class="muted" style="text-align:center;margin:0" id="attn-caption"></p>
+    <div class="bars" id="bars"></div>
+    <div class="result-line" id="attn-out"></div>
+    <p class="muted" style="margin-bottom:0" id="attn-note"></p>
+  </div>
+
+  <p>看出差別了嗎？同樣是「混合所有詞」，固定矩陣的混合比例寫死在 W 裡，兩句話用同一套比例；Attention 的比例是<b>讀完這句話才決定的</b>——「他」自動去抓「小明」的資訊，「它」自動去抓「球」的資訊。這種「依內容找資料」的能力，就是 Transformer 強大的核心。</p>
+  <div class="callout"><p><b>一句話記住：</b>全連通層是「用固定的配方混合特徵」；Attention 是「先看內容、決定配方，再混合詞」。兩者最後都是矩陣乘法，差別在配方是固定的還是即時算的。</p></div>
+</section>
+
+<section id="block">
+  <span class="sec-num">05</span>
+  <h2>組起來：一個 Transformer Block 長這樣</h2>
+  <p>把上面的零件組裝起來，再堆疊幾十層，就是完整的 Transformer：</p>
+  <div class="block-diagram">
+    <div class="bd-box"><b>輸入 X</b><small>每列一個詞的向量（矩陣）</small></div>
+    <div class="bd-arrow">↓</div>
+    <div class="bd-box attn"><b>Attention：A·V</b><small>詞與詞交流。A 由輸入即時算出（動態權重）——這是 Transformer 的靈魂</small></div>
+    <div class="bd-arrow">↓</div>
+    <div class="bd-box"><b>Add &amp; Norm</b><small>加上原始輸入（殘差連接），再正規化，讓深層網路訓練得動</small></div>
+    <div class="bd-arrow">↓</div>
+    <div class="bd-box ffn"><b>FFN：兩個全連通層</b><small>X·W₁ → GELU（非線性）→ ·W₂。每個詞獨立加工特徵（固定權重）</small></div>
+    <div class="bd-arrow">↓</div>
+    <div class="bd-box"><b>Add &amp; Norm</b><small>同上</small></div>
+    <p class="bd-note">↑ 這一整塊重複堆疊 N 層（GPT-3 是 96 層），每層都有自己的一組矩陣。</p>
+  </div>
+  <p>注意藍色的 FFN：它就是你說的全連通層，而且占了模型<b>大部分的參數</b>（約三分之二）。Attention 裡的 W<sub>q</sub>、W<sub>k</sub>、W<sub>v</sub>、W<sub>o</sub> 也都是全連通層。所以說 Transformer「內部是矩陣實作的」完全正確——它的創新不在發明新運算，而在<b>發明了 Attention 這種組裝方式</b>，讓權重能依內容即時生成。</p>
+</section>
+
+<section id="why">
+  <span class="sec-num">06</span>
+  <h2>那為什麼不能只用一個大矩陣搞定？</h2>
+  <h3>原因一：純矩陣乘法是線性的，疊再多層都會塌成一層</h3>
+  <p>兩個矩陣連乘 <span class="mono">(x·W₁)·W₂ = x·(W₁W₂)</span>，等於一個新矩陣。所以沒有非線性函數（如 GELU、softmax）夾在中間，疊 100 層全連通層跟 1 層<b>完全等價</b>，表達能力沒有增加。Transformer 每層都有 softmax 和 GELU，這才讓「深」有意義。</p>
+  <h3>原因二：固定權重無法「依內容找資料」</h3>
+  <p>就像第 4 節的例子：「他」該抓誰的資訊取決於句子內容。固定矩陣的混合比例對所有句子都一樣，沒辦法一會兒抓小明、一會兒抓球。Attention 的 A 隨輸入改變，等於<b>每個輸入都配一張專屬的權重矩陣</b>。</p>
+  <h3>原因三：把整句攤平乘大矩陣，參數會爆炸且長度寫死</h3>
+  <p>理論上你可以把整句話攤平成一條長向量，乘上一個超大矩陣來混合所有詞。但以序列長度 1024、每詞 768 維計算，這個矩陣會有 (1024×768)² ≈ <b>6,185 億</b>個參數，而且句子長度一變就不能用了，每個位置還得學一套獨立權重、無法共享。Attention 用同一組 W<sub>q</sub>、W<sub>k</sub> 處理任意長度、任意位置，參數少得多，也學得快得多。</p>
+  <div class="callout"><p><b>誠實的補充：</b>這不代表 Transformer 有什麼「超越矩陣」的魔法。給定一個輸入，它的整個計算就是一連串矩陣乘法加非線性函數；用夠寬夠深的全連通網路（加非線性）理論上也能逼近很多函數。Transformer 的優勢是<b>結構設計</b>（inductive bias）：它把「依內容互相參照」這件事做成內建機制，讓模型用合理的參數和資料量就學得會、用得上。</p></div>
+
+  <h3>對照表</h3>
+  <table class="cmp">
+    <thead><tr><th>比較項目</th><th>矩陣乘法（全連通層）</th><th>Transformer</th></tr></thead>
+    <tbody>
+      <tr><td>本質</td><td data-h="矩陣乘法">一種運算／一個元件</td><td data-h="Transformer">由許多元件組成的完整架構</td></tr>
+      <tr><td>權重來源</td><td data-h="矩陣乘法">訓練後固定，推論時不變</td><td data-h="Transformer">大部分固定，但 Attention 權重 A 依輸入即時算出</td></tr>
+      <tr><td>混合什麼</td><td data-h="矩陣乘法">一個詞內部的特徵（XW 時各詞獨立）</td><td data-h="Transformer">特徵（FFN）＋詞與詞之間（Attention）</td></tr>
+      <tr><td>非線性</td><td data-h="矩陣乘法">無，純線性；連乘會塌成一層</td><td data-h="Transformer">有 softmax、GELU，深度才有意義</td></tr>
+      <tr><td>序列長度</td><td data-h="矩陣乘法">攤平做法長度寫死</td><td data-h="Transformer">任意長度，同一組權重通用</td></tr>
+      <tr><td>類比</td><td data-h="矩陣乘法">固定配方的調味</td><td data-h="Transformer">看食材再決定怎麼調味的廚師</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="quiz">
+  <span class="sec-num">07</span>
+  <h2>小測驗：檢查一下理解</h2>
+  <div class="quiz" data-answer="1">
+    <p class="q">Q1. Transformer 內部的參數主要存在哪裡？</p>
+    <div class="opts">
+      <button>存在程式碼的 if-else 規則裡</button>
+      <button>存在許多矩陣（權重）裡</button>
+      <button>不存在參數，靠即時上網查</button>
+    </div>
+    <p class="why">沒錯——W<sub>q</sub>、W<sub>k</sub>、W<sub>v</sub>、FFN 的 W₁、W₂ 等等，參數幾乎全部是矩陣裡的數字。這正是你的原始直覺。</p>
+  </div>
+  <div class="quiz" data-answer="2">
+    <p class="q">Q2. Attention 和一般全連通層最核心的差別是？</p>
+    <div class="opts">
+      <button>Attention 不用矩陣乘法</button>
+      <button>Attention 的矩陣比較大</button>
+      <button>Attention 的混合權重是看輸入內容即時算出來的</button>
+    </div>
+    <p class="why">對。A = softmax(QK<sup>T</sup>/√d) 隨輸入而變，之後的 A·V 仍然是矩陣乘法。差別在權重「固定」還是「動態」。</p>
+  </div>
+  <div class="quiz" data-answer="0">
+    <p class="q">Q3. 把 10 層全連通層直接連乘（中間不加非線性函數），結果等於？</p>
+    <div class="opts">
+      <button>等於 1 層全連通層</button>
+      <button>等於一個 Transformer</button>
+      <button>表達能力變成 10 倍</button>
+    </div>
+    <p class="why">正確。線性運算連乘還是線性，W₁W₂…W₁₀ 可以先乘成一個矩陣。所以 Transformer 需要 softmax、GELU 這類非線性，深度才有價值。</p>
+  </div>
+
+  <div class="answer" style="margin-top:28px">
+    <p style="margin:0"><b>最後總結：</b>矩陣是存放數字的方式，矩陣乘法是混合數字的方式，全連通層是把這件事用在神經網路裡的一個元件；Transformer 則是把很多這種元件、加上「依內容即時生成權重」的 Attention、非線性函數與殘差結構組裝成的完整架構。<strong>它確實由矩陣構成，但不等於一個矩陣</strong>——就像程式由加減乘除構成，但不等於一次加法。</p>
+  </div>
+</section>
+
+<footer>
+  <p>延伸閱讀方向：Attention Is All You Need（2017，Transformer 原始論文）、「The Illustrated Transformer」（Jay Alammar 的圖解文章，對初學者非常友善）。本報告的數字例子為教學簡化，實際模型中每個詞的向量有數百到上萬維，Attention 也有多個 head 並行。</p>
+</footer>
+
+</div>
+<script>
+// Demo 1: fully-connected sliders
+(function(){
+  var sx1=document.getElementById('sx1'), sx2=document.getElementById('sx2');
+  function fmt(n){ return (Math.round(n*10)/10).toFixed(1); }
+  function update(){
+    var x1=parseFloat(sx1.value), x2=parseFloat(sx2.value);
+    document.getElementById('ox1').textContent=fmt(x1);
+    document.getElementById('ox2').textContent=fmt(x2);
+    var y1=2*x1+1*x2, y2=0*x1+3*x2, y3=1*x1-1*x2;
+    document.getElementById('y1').textContent=fmt(y1);
+    document.getElementById('y2').textContent=fmt(y2);
+    document.getElementById('y3').textContent=fmt(y3);
+    document.getElementById('demo-out').innerHTML=
+      'y₁ = 2×<span class="b">'+fmt(x1)+'</span> + 1×<span class="b">'+fmt(x2)+'</span> = <span class="o">'+fmt(y1)+'</span><br>'+
+      'y₂ = 0×<span class="b">'+fmt(x1)+'</span> + 3×<span class="b">'+fmt(x2)+'</span> = <span class="o">'+fmt(y2)+'</span><br>'+
+      'y₃ = 1×<span class="b">'+fmt(x1)+'</span> − 1×<span class="b">'+fmt(x2)+'</span> = <span class="o">'+fmt(y3)+'</span>';
+  }
+  sx1.addEventListener('input',update);
+  sx2.addEventListener('input',update);
+  update();
+})();
+
+// Demo 2: attention sentence toggle
+(function(){
+  var data={
+    a:{
+      toks:[{t:'小明',cls:'src'},{t:'拿',cls:''},{t:'球',cls:''},{t:'，',cls:''},{t:'他',cls:'focus'},{t:'笑了',cls:''}],
+      caption:'「他」的 Attention 權重分布（它在看誰？）',
+      bars:[{who:'小明',pct:79,self:false},{who:'拿',pct:5,self:false},{who:'球',pct:11,self:false},{who:'他自己',pct:5,self:true}],
+      out:'「他」的新向量 ≈ 0.79×[10, 0] + 0.11×[0, 10] + … ≈ <span class="o">[7.9, 1.1]</span>　→ 變成「偏人物」的向量',
+      note:'模型自動判斷「他」指的是小明，於是把小明的資訊大量搬進「他」的向量裡。'
+    },
+    b:{
+      toks:[{t:'球',cls:'src'},{t:'掉下來',cls:''},{t:'，',cls:''},{t:'它',cls:'focus'},{t:'滾走了',cls:''}],
+      caption:'「它」的 Attention 權重分布（它在看誰？）',
+      bars:[{who:'球',pct:79,self:false},{who:'掉下來',pct:5,self:false},{who:'它自己',pct:5,self:true},{who:'滾走了',pct:11,self:false}],
+      out:'「它」的新向量 ≈ 0.79×[0, 10] + … ≈ <span class="o">[0.6, 7.9]</span>　→ 變成「偏物品」的向量',
+      note:'同一套模型、同一組固定權重，只因句子內容不同，混合比例就完全翻轉。若用固定矩陣平均混合，兩句都會得到 [5, 5] 這種四不像的結果。'
+    }
+  };
+  var btnA=document.getElementById('btn-a'), btnB=document.getElementById('btn-b');
+  function render(key){
+    var d=data[key];
+    btnA.setAttribute('aria-pressed', key==='a'?'true':'false');
+    btnB.setAttribute('aria-pressed', key==='b'?'true':'false');
+    document.getElementById('sentence').innerHTML=d.toks.map(function(t){
+      return '<span class="tok '+t.cls+'">'+t.t+'</span>';
+    }).join(' ');
+    document.getElementById('attn-caption').textContent=d.caption;
+    document.getElementById('bars').innerHTML=d.bars.map(function(b){
+      return '<div class="bar-row"><span class="who">'+b.who+'</span>'+
+        '<div class="bar-track"><div class="bar-fill'+(b.self?' self':'')+'" style="width:'+b.pct+'%"></div></div>'+
+        '<span class="pct">'+b.pct+'%</span></div>';
+    }).join('');
+    document.getElementById('attn-out').innerHTML=d.out;
+    document.getElementById('attn-note').textContent=d.note;
+  }
+  btnA.addEventListener('click',function(){render('a');});
+  btnB.addEventListener('click',function(){render('b');});
+  render('a');
+})();
+
+// Quiz
+document.querySelectorAll('.quiz').forEach(function(q){
+  var ans=parseInt(q.getAttribute('data-answer'),10);
+  var btns=q.querySelectorAll('.opts button');
+  btns.forEach(function(b,i){
+    b.addEventListener('click',function(){
+      btns.forEach(function(x,j){
+        x.classList.remove('correct','wrong');
+        if(j===ans) x.classList.add('correct');
+      });
+      if(i!==ans) b.classList.add('wrong');
+      q.querySelector('.why').classList.add('show');
+    });
+  });
+});
+</script>
+</body>
+</html>
