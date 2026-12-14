@@ -4,7 +4,7 @@ GPU 架構與 AI 模型的互動學習筆記。每一頁都是單一 HTML 檔，
 
 🌐 **線上瀏覽：<https://ryansoq.github.io/study/>**
 
-**快速目錄**：[從 Work-item 到 SM](https://ryansoq.github.io/study/) · [SIMT 分支機制](https://ryansoq.github.io/study/SIMT_COND.html) · [GPU 為什麼要 structured control flow](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) · [Transformer 解剖](https://ryansoq.github.io/study/Transformer%20.html) · [Attention 與全連接層](https://ryansoq.github.io/study/Attention_vs_FC.html) · [Transformer 與矩陣差別](https://ryansoq.github.io/study/Transformer_vs_Matrix.html)
+**快速目錄**：[從 Work-item 到 SM](https://ryansoq.github.io/study/) · [SIMT 分支機制](https://ryansoq.github.io/study/SIMT_COND.html) · [GPU 為什麼要 structured control flow](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) · [Transformer 解剖](https://ryansoq.github.io/study/Transformer%20.html) · [Attention 與全連接層](https://ryansoq.github.io/study/Attention_vs_FC.html) · [Transformer 與矩陣差別](https://ryansoq.github.io/study/Transformer_vs_Matrix.html) · [「它」指的是誰？](https://ryansoq.github.io/study/Who_is_It_Attention.html)
 
 ## 頁面
 
@@ -16,6 +16,7 @@ GPU 架構與 AI 模型的互動學習筆記。每一頁都是單一 HTML 檔，
 | **Transformer 解剖** | 用一句五個字的例子，把 Transformer 每一步的數字算給你看：token 與向量、attention、multi-head、MLP / 殘差 / LayerNorm、生成，以及參數、算力和 KV cache 的估算 | [開啟](https://ryansoq.github.io/study/Transformer%20.html) |
 | **Attention 與全連接層** | Attention 就是一個「當場算權重」的全連接層：可拖動 token 的互動示範、3 個 token 的小例子（改一個 token，A 整列跟著變、M 不動）、Transformer block 拆成一串 GEMM、fast weights / linear attention 的看法，以及 GPU 角度（prepack、動態 shape、FlashAttention 的 tile + online softmax） | [開啟](https://ryansoq.github.io/study/Attention_vs_FC.html) |
 | **Transformer 與矩陣差別** | 回答「Transformer 不就是矩陣乘法嗎？」：分清矩陣／矩陣乘法／全連通層／Transformer 四個層次；XW 只混特徵不混詞；用「他」指小明還是球的例子看 Attention 依內容算權重；組成 Transformer block、為什麼不能只用一個大矩陣，附小測驗 | [開啟](https://ryansoq.github.io/study/Transformer_vs_Matrix.html) |
+| **「它」指的是誰？** | 用「有一隻貓，它在吃」一步步手算：純矩陣 x·W 看不到別的詞、固定混詞矩陣 M 只記位置（句子變長就錯）、Attention 用 query/key 依內容找「活的名詞」（貓拿 0.94，長句仍 0.86）；可切換短句／長句 | [開啟](https://ryansoq.github.io/study/Who_is_It_Attention.html) |
 
 ### 舊版
 
