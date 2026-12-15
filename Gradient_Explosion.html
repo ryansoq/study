@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>梯度爆炸：為什麼現在的模型很少炸？</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e8f5ee);--mist:light-dark(#eafaf2,#0f2219);--g:#00a862;--line:light-dark(#d7e9df,#1d3a2b);--sub:light-dark(#4b5b53,#9fb8aa);--acc:light-dark(#c2410c,#fb923c);--blue:light-dark(#2563eb,#60a5fa)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--g);color:#fff;padding:36px 16px 30px}
+.w{max-width:880px;margin:0 auto}
+h1{font:700 clamp(30px,6vw,46px)/1.1 "Space Grotesk","Noto Sans TC",sans-serif;margin:0 0 12px}
+header p{margin:0;max-width:64ch;font-size:17px}
+nav.scroll{display:flex;gap:14px;white-space:nowrap;padding:10px 16px;border-bottom:1px solid var(--line);font-size:15px}
+nav a{color:var(--ink)}
+main{padding:8px 16px 60px}
+h2{font:700 24px/1.25 "Space Grotesk","Noto Sans TC",sans-serif;margin:40px 0 8px}
+h2 b{color:var(--g)}
+.box{background:var(--mist);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}
+.f{font-family:ui-monospace,Consolas,monospace;font-size:15px;overflow-x:auto;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:center}
+th:first-child,td:first-child{text-align:start}
+.scroll{overflow-x:auto}
+svg{width:100%;height:340px;display:block}
+.ctl{display:grid;grid-template-columns:7em minmax(0,1fr) 7em;gap:10px;align-items:center;margin:8px 0}
+input[type=range]{width:100%;height:44px;accent-color:var(--g)}
+.out{font:700 22px "Space Grotesk",sans-serif}
+.sum{background:var(--g);color:#fff;border-radius:14px;padding:18px;font-size:18px}
+.note{font-size:13px;color:var(--sub)}
+footer{font-size:13px;color:var(--sub);text-align:center;padding:20px}
+@media(max-width:600px){table{font-size:13px}.ctl{grid-template-columns:5em minmax(0,1fr) 5.5em}}
+.tg{display:flex;gap:18px;flex-wrap:wrap;margin:6px 0 4px}.tg label{display:flex;gap:6px;align-items:center;min-height:44px}.tg input{width:20px;height:20px;accent-color:var(--g)}
+</style></head><body></head><body>
+<header><div class="w">
+<h1>梯度爆炸：為什麼現在的模型很少炸？</h1>
+<p>以前訓練深的網路，梯度常常一下變成天文數字、loss 變 NaN。現在動輒上百層的大模型卻很少炸。不是問題消失了，而是被一層一層的防線擋住了。這頁用連乘的直覺、七道防線、一張互動圖和 nami-lm 的設定，把原理講清楚。</p>
+</div></header>
+<nav class="scroll"><a href="#s1">原理</a><a href="#s2">結論</a><a href="#s3">七道防線</a><a href="#s4">互動圖</a><a href="#s5">還是會出事</a><a href="#s6">nami-lm</a><a href="#s7">總結</a></nav>
+<main class="w">
+
+<h2 id="s1"><b>1.</b> 原理：梯度是一長串連乘</h2>
+<p>反向傳播用的是連鎖律。從 loss 往回傳到第 1 層，要經過每一層的「放大倍率」（Jacobian）：</p>
+<div class="box f">∂L/∂x<sub>1</sub> = ∂L/∂x<sub>L</sub> · J<sub>L</sub> · J<sub>L−1</sub> · … · J<sub>2</sub></div>
+<p>把每一層想成一個倍率 g，L 層就是 g<sup>L</sup>。問題就在這個次方：</p>
+<div class="scroll"><table>
+<tr><th>每層倍率 g</th><th>10 層</th><th>50 層</th><th>100 層</th></tr>
+<tr><td>0.9（略小於 1）</td><td>0.35</td><td>0.005</td><td>0.00003</td></tr>
+<tr><td>1.0（剛好）</td><td>1</td><td>1</td><td>1</td></tr>
+<tr><td>1.1（略大於 1）</td><td>2.6</td><td>117</td><td>13,781</td></tr>
+</table></div>
+<ul>
+<li><b>g 略小於 1 → 梯度消失</b>：前面的層幾乎收不到訊號，學不動。</li>
+<li><b>g 略大於 1 → 梯度爆炸</b>：一步更新跳太遠，權重變成很大的數，接著 loss 變 inf / NaN。</li>
+</ul>
+<p>只差 10%，100 層後就差到上萬倍。所以深的網路天生就站在刀鋒上。RNN 更慘：同一個矩陣在每個時間步重複乘，句子越長越容易炸（Pascanu 等人 2013 就在講這件事）。</p>
+
+<h2 id="s2"><b>2.</b> 結論先講</h2>
+<div class="sum">現在的 Transformer 不是「不會」梯度爆炸，而是用架構、初始化、優化器、裁剪、學習率排程一起把倍率壓在 1 附近；真的炸了，還有偵測和重來的機制。大模型訓練時偶爾還是會出現 loss spike（loss 突然暴衝），這仍是研究題目。</div>
+
+<h2 id="s3"><b>3.</b> 七道防線</h2>
+<div class="scroll"><table>
+<tr><th>防線</th><th>做了什麼</th><th>為什麼有效</th><th>出處</th></tr>
+<tr><td><b>① 殘差連接</b></td><td>x + f(x)</td><td>每層倍率變成 1 + f′，梯度有一條「直通高速公路」，不用每層都被乘一次</td><td>He 2015（ResNet）</td></tr>
+<tr><td><b>② 正規化</b></td><td>LayerNorm / RMSNorm，放在 attention 和 FFN <b>之前</b>（pre-norm）</td><td>每層輸入的大小被拉回固定範圍；pre-norm 讓殘差路徑保持乾淨，深了也穩</td><td>Xiong 2020</td></tr>
+<tr><td><b>③ 初始化</b></td><td>權重初值照層數縮小（如 GPT-2 的 1/√(2L)）</td><td>一開始每層倍率就接近 1；層越多，每層貢獻越小</td><td>GPT-2、Fixup 2019、DeepNet 2022、μP 2022</td></tr>
+<tr><td><b>④ Adam / AdamW</b></td><td>每個參數的步長除以自己梯度的平均大小</td><td>梯度大 10 倍，步長不會大 10 倍，天生抗爆</td><td>Kingma 2014、Loshchilov 2017</td></tr>
+<tr><td><b>⑤ 梯度裁剪</b></td><td>整體梯度長度超過門檻 c 就等比例縮到 c</td><td>最後一道保險：方向不變，只限制一步最多走多遠</td><td>Pascanu 2013</td></tr>
+<tr><td><b>⑥ Warmup + 學習率排程</b></td><td>開頭學習率從 0 慢慢升，後面慢慢降（cosine / WSD）</td><td>剛開始 Adam 的統計還不準、權重亂，先小步走</td><td>Goyal 2017、Xiong 2020</td></tr>
+<tr><td><b>⑦ 數值格式</b></td><td>bf16（指數範圍跟 float32 一樣大）</td><td>fp16 最大只到 65,504，很容易溢位；bf16 幾乎不會</td><td>大模型的常規做法</td></tr>
+</table></div>
+<p class="note">①②③ 讓「倍率本來就接近 1」；④⑤ 讓「就算梯度大，一步也不會走太遠」；⑥⑦ 處理「最危險的開頭」和「數字裝不下」。</p>
+
+<h2 id="s4"><b>4.</b> 互動：拉拉看</h2>
+<p>每層倍率 g、層數 L，看梯度傳到第 1 層時的大小（縱軸是 log）。打開殘差、裁剪，看曲線怎麼被拉回來。</p>
+<div class="ctl"><label for="gI">每層倍率 g</label><input id="gI" type="range" min="0.80" max="1.20" step="0.01" value="1.10"><span class="out" id="gO"></span></div>
+<div class="ctl"><label for="lI">層數 L</label><input id="lI" type="range" min="2" max="100" step="1" value="48"><span class="out" id="lO"></span></div>
+<div class="tg"><label><input type="checkbox" id="rI"> ① 殘差＋pre-norm</label><label><input type="checkbox" id="cI"> ⑤ 裁剪（c = 1）</label></div>
+<svg id="svg" role="img" aria-label="梯度大小隨層數變化"></svg>
+<div class="box" id="msg"></div>
+<p class="note">示意模型：沒有殘差時每層乘 g；有殘差＋正規化時，每層只多出一小份 (g−1)/L，L 層累積起來約 e<sup>g−1</sup>，不會隨層數爆掉。裁剪只動「更新的步長」，所以圖上顯示的是實際拿去更新的梯度大小。</p>
+
+<h2 id="s5"><b>5.</b> 那為什麼大模型還是會出事？</h2>
+<p>上面七道防線擋住的是「整體慢慢變大」。大模型遇到的是另一種：<b>某個局部數值失控</b>，造成 loss spike。</p>
+<div class="scroll"><table>
+<tr><th>症狀</th><th>原因</th><th>解法</th></tr>
+<tr><td>attention 變成 one-hot、loss 暴衝</td><td>Q·K 的內積越長越大，softmax 飽和</td><td><b>QK-norm</b>：Q、K 先各做一次正規化（Dehghani 2023 ViT-22B；Wortsman 2023）</td></tr>
+<tr><td>輸出 logits 跑到很大</td><td>softmax 的分母被拉著跑</td><td><b>z-loss</b>：多罰一個 log Z²（PaLM 2022）；Gemma 2 用 <b>soft-capping</b> 把 logits 壓在 ±30 內</td></tr>
+<tr><td>突然一個 spike，之後回不來</td><td>碰到怪批次、Adam 的分母太小</td><td>PaLM：回到 spike 前約 100 步的存檔，跳過那 200–500 個批次重來</td></tr>
+<tr><td>embedding 太小造成不穩</td><td>pre-norm 下的梯度比例失衡</td><td>放大 embedding 或加正規化（Takase 2023 Spike No More；OLMo 2 2025 一系列穩定化改動）</td></tr>
+</table></div>
+<p>Wortsman 等人 2023 有一個好用的發現：這些不穩定在<b>小模型用很大的學習率</b>時就看得到，不用真的燒大模型去試。</p>
+
+<h2 id="s6"><b>6.</b> 套到 nami-lm（Nami 的小妹妹模型）</h2>
+<div class="scroll"><table>
+<tr><th>防線</th><th>nami-lm 有沒有</th></tr>
+<tr><td>① 殘差</td><td>✅ <span class="f">x = x + mha(ln1(x))</span>、<span class="f">x = x + ff(ln2(x))</span></td></tr>
+<tr><td>② pre-norm</td><td>✅ LayerNorm 放在 attention、FFN 之前（小模型試過 RMSNorm，反而變差）</td></tr>
+<tr><td>④ AdamW</td><td>✅ weight_decay 0.02</td></tr>
+<tr><td>⑤ 裁剪</td><td>✅ <span class="f">clip_grad_norm_(max_norm=0.5)</span></td></tr>
+<tr><td>⑥ Warmup</td><td>✅ 前 2 個 epoch，之後 cosine 下降</td></tr>
+<tr><td>⑦ 數值</td><td>float32（GPU 上跑 OpenCL）</td></tr>
+</table></div>
+<div class="box">
+<b>2026-12-16 的小插曲</b>：審查 numpy-grad（自己寫的自動微分）時發現，裁剪函式在某些共用記憶體的情況下，會把同一個梯度<b>縮兩次</b>。修好後用同一個種子重練比較，分數差距在隨機雜訊之內，所以沒有真的傷到她。教訓：<b>防線本身也要有測試</b>，現在 numpy-grad 每個梯度都有數值檢查。
+</div>
+<p>她只有約 114 萬參數，層數不多，所以梯度爆炸對她不是大問題。她現在的瓶頸是<b>資料太少</b>（見 <a href="Scaling_Law.html">Scaling Law</a> 頁）。</p>
+
+<h2 id="s7"><b>7.</b> 一句話總結</h2>
+<div class="sum">梯度爆炸來自「很多倍率連乘」。現代做法是：用殘差和正規化讓倍率接近 1、用初始化讓起點就穩、用 Adam 和裁剪限制每一步、用 warmup 保護開頭；剩下少數局部失控（attention、logits），再用 QK-norm、z-loss、回檔重來處理。</div>
+
+<h2>參考</h2>
+<ul class="note">
+<li>Pascanu, Mikolov, Bengio 2013. On the difficulty of training recurrent neural networks. arXiv:1211.5063</li>
+<li>He et al. 2015. Deep Residual Learning for Image Recognition. arXiv:1512.03385</li>
+<li>Xiong et al. 2020. On Layer Normalization in the Transformer Architecture. arXiv:2002.04745</li>
+<li>Zhang, Dauphin, Ma 2019. Fixup Initialization. arXiv:1901.09321 · Wang et al. 2022. DeepNet. arXiv:2203.00555</li>
+<li>Chowdhery et al. 2022. PaLM. arXiv:2204.02311</li>
+<li>Dehghani et al. 2023. Scaling Vision Transformers to 22 Billion Parameters. arXiv:2302.05442</li>
+<li>Wortsman et al. 2023. Small-scale proxies for large-scale Transformer training instabilities. arXiv:2309.14322</li>
+<li>Takase et al. 2023. Spike No More. arXiv:2312.16903 · Gemma Team 2024. Gemma 2. arXiv:2408.00118 · OLMo Team 2025. 2 OLMo 2 Furious. arXiv:2501.00656</li>
+</ul>
+</main>
+<footer>Nami 🌊 · 互動圖是示意模型，不是真實網路的數值</footer>
+<script>
+{
+const $=id=>document.getElementById(id);
+const gI=$('gI'),lI=$('lI'),rI=$('rI'),cI=$('cI'),svg=$('svg'),msg=$('msg');
+const css=getComputedStyle(document.documentElement);
+function grad(g,L,res,clip){
+  const out=[];let v=1;
+  for(let k=1;k<=L;k++){v*=res?(1+(g-1)/L):g;out.push(clip?Math.min(v,1):v);}
+  return out;}
+function draw(){
+  const g=+gI.value,L=+lI.value,res=rI.checked,clip=cI.checked;
+  $('gO').textContent=g.toFixed(2);$('lO').textContent=L;
+  const W=svg.clientWidth||600,H=340,pl=52,pr=12,pt=14,pb=34;
+  const ys=[-6,-4,-2,0,2,4,6];
+  const y=lg=>pt+(6-Math.max(-6,Math.min(6,lg)))/12*(H-pt-pb);
+  const x=k=>pl+(k-1)/Math.max(1,99)*(W-pl-pr);
+  let s='';
+  for(const t of ys){s+=`<line x1="${pl}" x2="${W-pr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${pl-6}" y="${y(t)+4}" text-anchor="end" font-size="12" fill="var(--sub)">1e${t}</text>`;}
+  s+=`<text x="${W/2}" y="${H-6}" text-anchor="middle" font-size="12" fill="var(--sub)">往回傳經過的層數</text>`;
+  const band=(a,b,c)=>`<rect x="${pl}" width="${W-pl-pr}" y="${y(a)}" height="${y(b)-y(a)}" fill="${c}" opacity=".12"/>`;
+  s+=band(6,1,'#e5484d')+band(-1,-6,'#3e63dd');
+  s+=`<text x="${W-pr-4}" y="${y(5.3)}" text-anchor="end" font-size="12" fill="#e5484d">爆炸區</text><text x="${W-pr-4}" y="${y(-5.5)}" text-anchor="end" font-size="12" fill="#3e63dd">消失區</text>`;
+  const plain=grad(g,L,false,false),now=grad(g,L,res,clip);
+  const path=a=>a.map((v,i)=>`${i?'L':'M'}${x(i+1).toFixed(1)},${y(Math.log10(v)).toFixed(1)}`).join('');
+  if(res||clip)s+=`<path d="${path(plain)}" fill="none" stroke="var(--sub)" stroke-dasharray="5 4" stroke-width="2"/>`;
+  s+=`<path d="${path(now)}" fill="none" stroke="var(--g)" stroke-width="3"/>`;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=s;
+  const f=now[now.length-1],p=plain[plain.length-1];
+  const fmt=v=>v>=1000||v<0.001?v.toExponential(1):v.toPrecision(3);
+  let t=`傳到第 1 層時梯度變成 <b>${fmt(f)}</b> 倍`;
+  if(res||clip)t+=`（沒有防線時是 ${fmt(p)} 倍，虛線）`;
+  t+=Math.log10(f)>1?'：💥 放大超過 10 倍，在爆炸。':Math.log10(f)<-1?'：🧊 縮小超過 10 倍，在消失。':'：✅ 在安全範圍。';
+  msg.innerHTML=t;}
+[gI,lI,rI,cI].forEach(e=>e.oninput=draw);
+new ResizeObserver(draw).observe(svg);draw();
+}
+</script></body></html>
