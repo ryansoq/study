@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>光線追蹤：Ray Query (RTQ) vs Ray Tracing Pipeline (RTP)</title>
+<style>
+:root{--bg:#0f1720;--card:#16212d;--ink:#e6edf3;--mute:#9fb0c0;--a:#4fc3f7;--b:#ffb74d;--ok:#81c784;--bad:#e57373;--line:#2a3a4a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 -apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif}
+header{padding:28px 20px 8px;max-width:980px;margin:auto}
+h1{margin:0 0 6px;font-size:1.7em}
+.sub{color:var(--mute)}
+main{max-width:980px;margin:auto;padding:0 20px 60px}
+.levels{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.levels button{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:.92em}
+.levels button.on{background:var(--a);color:#06202c;border-color:var(--a);font-weight:700}
+.levels span{color:var(--mute);font-size:.88em;margin-right:4px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 22px;margin:18px 0}
+section h2{margin:.1em 0 .5em;font-size:1.3em}
+.tag{display:inline-block;font-size:.75em;padding:2px 8px;border-radius:6px;margin-right:8px;vertical-align:middle;background:#24384b;color:var(--mute)}
+.rtq{color:var(--a)} .rtp{color:var(--b)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cols>*{min-width:0}
+@media(max-width:720px){.cols{grid-template-columns:1fr}}
+.box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#121b25}
+.box.q{border-left:4px solid var(--a)} .box.p{border-left:4px solid var(--b)}
+table{width:100%;border-collapse:collapse;font-size:.93em}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+pre{background:#0b1118;border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow:auto;font-size:.85em;line-height:1.5}
+code{font-family:Consolas,"Cascadia Code",monospace}
+.kw{color:#c792ea}.cm{color:#6a8599}.fn{color:#82aaff}.st{color:#c3e88d}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.flow div{background:#1d2c3b;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:.9em}
+.flow b{color:var(--mute)}
+.pros li::marker{content:"✅ "} .cons li::marker{content:"⚠️ "}
+.hide{display:none}
+.note{color:var(--mute);font-size:.9em}
+svg text{font-family:inherit}
+footer{max-width:980px;margin:auto;padding:0 20px 40px;color:var(--mute);font-size:.85em}
+</style>
+</head>
+<body>
+<header>
+<h1>🔦 光線追蹤的兩種寫法：<span class="rtq">RTQ</span> vs <span class="rtp">RTP</span></h1>
+<div class="sub">RTQ = Ray Query（inline ray tracing，DXR 1.1 / Vulkan <code>VK_KHR_ray_query</code>）<br>
+RTP = Ray Tracing Pipeline（DXR 1.0 / Vulkan <code>VK_KHR_ray_tracing_pipeline</code>）<br>
+用上面的按鈕選要看多深：L1 小白 → L4 工程師細節。</div>
+</header>
+<main>
+<div class="levels" id="lv"><span>深度：</span>
+<button data-l="1">L1 小白</button>
+<button data-l="2">L2 流程</button>
+<button data-l="3">L3 API 與虛擬碼</button>
+<button data-l="4" class="on">L4 底層與效能</button>
+</div>
+
+<!-- ========== L1 ========== -->
+<section data-l="1">
+<h2><span class="tag">L1</span>先用一句話說</h2>
+<p>光線追蹤就是：<b>從相機射出一條光線，問「它先撞到哪個東西？」</b>，再決定那一點是什麼顏色、有沒有在影子裡、會不會反光。</p>
+<p>兩種寫法的差別，在於<b>「撞到之後，誰來決定下一步」</b>：</p>
+<div class="cols">
+<div class="box q"><h3 class="rtq">RTQ：自己問、自己處理</h3>
+<p>像你打電話問客服「這條路先撞到哪？」，客服回答後，<b>你自己</b>決定要怎麼辦。</p>
+<p>👉 可以塞在任何現有的程式裡（例如算陰影時順便問一下），簡單直接。</p></div>
+<div class="box p"><h3 class="rtp">RTP：交給派遣中心</h3>
+<p>你只說「射一條光出去」，撞到什麼材質，<b>系統自動派</b>對應的專人（shader）去處理：玻璃找玻璃專員、金屬找金屬專員。</p>
+<p>👉 材質很多、光要彈好幾次（反射、折射）時比較好管理。</p></div>
+</div>
+<svg viewBox="0 0 900 170" width="100%" role="img" aria-label="相機射出光線撞到物體">
+ <rect x="20" y="60" width="70" height="50" rx="8" fill="#24384b"/><text x="55" y="90" fill="#e6edf3" text-anchor="middle" font-size="14">📷 相機</text>
+ <line x1="90" y1="85" x2="560" y2="85" stroke="#4fc3f7" stroke-width="3" stroke-dasharray="8 6"/>
+ <circle cx="610" cy="85" r="48" fill="#ffb74d" opacity=".85"/><text x="610" y="90" text-anchor="middle" font-size="14" fill="#1b1b1b">物體</text>
+ <line x1="575" y1="60" x2="760" y2="20" stroke="#81c784" stroke-width="2" stroke-dasharray="5 5"/><text x="770" y="24" fill="#81c784" font-size="13">往燈問：有被擋嗎？（影子）</text>
+ <line x1="575" y1="110" x2="760" y2="150" stroke="#c792ea" stroke-width="2" stroke-dasharray="5 5"/><text x="770" y="154" fill="#c792ea" font-size="13">反射再射一條</text>
+ <text x="300" y="75" fill="#9fb0c0" font-size="13" text-anchor="middle">問：先撞到誰？</text>
+</svg>
+<p class="note">兩種寫法用的是同一套「找碰撞」的硬體和場景資料（BVH 加速結構），差的只是程式怎麼組織。</p>
+</section>
+
+<section data-l="1">
+<h2><span class="tag">L1</span>該選哪個？（白話版）</h2>
+<table>
+<tr><th>情況</th><th>建議</th></tr>
+<tr><td>只想加陰影、環境遮蔽（AO）、簡單反射</td><td class="rtq">RTQ — 改動小、快</td></tr>
+<tr><td>手機 / 行動 GPU</td><td class="rtq">RTQ — 很多行動 GPU 只支援或偏好這種</td></tr>
+<tr><td>完整路徑追蹤（path tracing），材質上百種、光彈很多次</td><td class="rtp">RTP — 系統幫你分派、排程</td></tr>
+<tr><td>離線渲染器、研究用渲染器</td><td class="rtp">RTP（或兩者混用）</td></tr>
+</table>
+</section>
+
+<!-- ========== SIM ========== -->
+<section data-l="1" id="sim">
+<h2><span class="tag">模擬</span>一步一步看：一條光線在 RTQ 和 RTP 裡各走到哪</h2>
+<p class="note">場景：相機射出一條光 → 先穿過一片<b style="color:#81c784">樹葉</b>（半透明貼圖，這個位置剛好是鏤空的）→ 打到<b style="color:#ffb74d">金屬球</b> → 問燈有沒有被擋（陰影）→ 再反射一條光 → 飛到天空。後面那面<b style="color:#9fb0c0">牆</b>比較遠，會被跳過。按「下一步」或 ← → 鍵。</p>
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 10px">
+<button class="sb" id="sPrev">◀ 上一步</button><button class="sb" id="sNext">下一步 ▶</button><button class="sb" id="sPlay">▶ 自動播放</button>
+<span id="sNum" style="color:var(--mute)"></span></div>
+<div id="sTitle" style="font-weight:700;font-size:1.1em;margin-bottom:4px"></div>
+<svg id="scene" viewBox="0 0 700 260" width="100%" style="background:#0b1118;border-radius:10px;border:1px solid var(--line)">
+ <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#4fc3f7"/></marker>
+ <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#c792ea"/></marker>
+ <marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#81c784"/></marker></defs>
+ <text x="10" y="250" fill="#6a8599" font-size="12">天空（沒撞到東西 = Miss）</text>
+ <rect id="bRoot" x="200" y="45" width="460" height="200" rx="6" fill="none" stroke="#3a5068" stroke-dasharray="6 4"/>
+ <text x="206" y="60" fill="#6a8599" font-size="11">TLAS 根盒子</text>
+ <rect id="bLeft" x="225" y="80" width="70" height="110" rx="4" fill="none" stroke="#3a5068" stroke-dasharray="4 3"/>
+ <text x="228" y="76" fill="#6a8599" font-size="11">盒A</text>
+ <rect id="bRight" x="410" y="90" width="125" height="125" rx="4" fill="none" stroke="#3a5068" stroke-dasharray="4 3"/>
+ <text x="413" y="86" fill="#6a8599" font-size="11">盒B</text>
+ <rect id="bWall" x="585" y="60" width="60" height="170" rx="4" fill="none" stroke="#3a5068" stroke-dasharray="4 3"/>
+ <text x="588" y="56" fill="#6a8599" font-size="11">盒C</text>
+ <rect id="wall" x="605" y="70" width="20" height="150" fill="#556677"/>
+ <g id="leaf"><path d="M260,90 L290,128 L260,180 L232,128 Z" fill="#81c784" opacity=".75"/><circle cx="262" cy="128" r="9" fill="#0b1118"/></g>
+ <circle id="sphere" cx="470" cy="150" r="50" fill="#ffb74d" opacity=".85"/>
+ <text x="470" y="178" text-anchor="middle" font-size="12" fill="#2a1a00">金屬</text>
+ <g><circle cx="440" cy="25" r="11" fill="#fff59d"/><text x="458" y="29" fill="#fff59d" font-size="12">燈</text></g>
+ <g><rect x="18" y="110" width="44" height="36" rx="6" fill="#24384b"/><text x="40" y="133" fill="#e6edf3" text-anchor="middle" font-size="12">📷</text></g>
+ <line id="rP1" x1="62" y1="128" x2="250" y2="128" stroke="#4fc3f7" stroke-width="3" marker-end="url(#ah)"/>
+ <line id="rP2" x1="62" y1="128" x2="424" y2="128" stroke="#4fc3f7" stroke-width="3" marker-end="url(#ah)"/>
+ <line id="rPgo" x1="424" y1="128" x2="605" y2="128" stroke="#4fc3f7" stroke-width="1.5" stroke-dasharray="3 5" opacity=".5"/>
+ <line id="rS" x1="425" y1="125" x2="438" y2="40" stroke="#81c784" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#ah3)"/>
+ <line id="rR" x1="423" y1="126" x2="344" y2="25" stroke="#c792ea" stroke-width="2.5" marker-end="url(#ah2)"/>
+ <circle id="pHit" cx="424" cy="128" r="5" fill="#fff"/>
+ <circle id="pLeaf" cx="262" cy="128" r="6" fill="none" stroke="#fff" stroke-width="2"/>
+ <text id="xWall" x="615" y="120" fill="#e57373" font-size="22" text-anchor="middle">✕</text>
+ <line id="trail" x1="0" y1="0" x2="0" y2="0" stroke-width="4" stroke-linecap="round"/>
+ <circle id="photonGlow" r="12" fill="#fff" opacity=".25"/><circle id="photon" r="5" fill="#fff"/>
+ <text id="xLeaf" x="262" y="112" fill="#e57373" font-size="13" text-anchor="middle">鏤空→忽略</text>
+</svg>
+<div class="note" id="hwNote" style="margin:6px 0 10px"></div>
+<div class="cols">
+<div class="box q"><h3 class="rtq" style="margin-top:0">RTQ：你的 shader 正在跑哪一行</h3>
+<pre id="qCode" style="margin:0"></pre>
+<p id="qTxt"></p></div>
+<div class="box p"><h3 class="rtp" style="margin-top:0">RTP：系統叫了哪支 shader</h3>
+<div id="pStages" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
+<div style="font-size:.85em;color:var(--mute)">呼叫堆疊（上面是現在）：</div>
+<pre id="pStack" style="margin:4px 0 0;min-height:4.5em"></pre>
+<p id="pTxt"></p></div>
+</div>
+<style>
+.sb{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+.sb:hover{border-color:var(--a)}
+#qCode .ln{display:block;padding:0 4px;border-radius:4px;opacity:.45}
+#qCode .ln.cur{opacity:1;background:#14384d;outline:1px solid var(--a)}
+.stg{padding:4px 10px;border-radius:8px;border:1px solid var(--line);font-size:.85em;opacity:.45}
+.stg.cur{opacity:1;background:#4a3414;border-color:var(--b);color:#ffe0b2;font-weight:700}
+.stg.hw.cur{background:#1d3a2a;border-color:var(--ok);color:#c8f7cf}
+#scene .dim{opacity:.12} #scene .hl{stroke:#ffeb3b!important;stroke-width:2.5;stroke-dasharray:none}
+</style>
+<script>
+(function(){
+const Q=[
+"<span class='kw'>void</span> <span class='fn'>Shade</span>(uint2 px) {           <span class='cm'>// 一支 compute shader</span>",
+"  RayDesc r = <span class='fn'>CameraRay</span>(px);",
+"  <span class='kw'>for</span> (bounce = 0; bounce &lt; 2; bounce++) {",
+"    q.<span class='fn'>TraceRayInline</span>(Scene, 0, 0xFF, r);",
+"    <span class='kw'>while</span> (q.<span class='fn'>Proceed</span>()) {               <span class='cm'>// 硬體走訪，遇到半透明才回來</span>",
+"      <span class='kw'>if</span> (<span class='fn'>AlphaPasses</span>(q.Candidate…())) q.<span class='fn'>CommitNonOpaqueTriangleHit</span>();",
+"    }",
+"    <span class='kw'>if</span> (q.<span class='fn'>CommittedStatus</span>() == COMMITTED_NOTHING) { c += w*<span class='fn'>Sky</span>(r); <span class='kw'>break</span>; }",
+"    <span class='kw'>switch</span> (<span class='fn'>Material</span>(q.<span class='fn'>CommittedInstanceID</span>())) { <span class='kw'>case</span> METAL: … }",
+"    <span class='kw'>if</span> (!<span class='fn'>InShadow</span>(hitPos, toLight)) c += w*<span class='fn'>Direct</span>();  <span class='cm'>// 再一個 RayQuery</span>",
+"    w *= 0.8;  r = <span class='fn'>ReflectRay</span>(…);             <span class='cm'>// 迴圈取代遞迴</span>",
+"  }",
+"  Output[px] = c;",
+"}"];
+const ST=["RayGen","硬體走訪","AnyHit","ClosestHit","Miss","Shadow Miss"];
+// scene: show = visible ids; hl = highlighted boxes
+const S=[
+{t:"0. 準備好場景（兩種寫法都一樣）",mv:null,show:[],hl:[],hw:"CPU 先把模型建成 BLAS、組成 TLAS（一層層的盒子）。虛線框就是 BVH 的盒子。",
+ q:[0],qt:"RTQ：不用建新的 pipeline，只要把 TLAS 綁給原本的 compute shader。",
+ p:[],ps:[],pt:"RTP：還要建 RT pipeline（PSO）和 Shader Binding Table：「誰撞到哪個物體要叫哪支 shader」的查表。"},
+{t:"1. 從相機射出主光線",mv:[62,128,200,128,"#4fc3f7"],show:["rP2","rPgo"],hl:[],hw:"一條光線：起點＝相機，方向＝這個像素。",
+ q:[1,2,3],qt:"你自己呼叫 TraceRayInline()。這時還沒開始走訪，只是把光線交給 RayQuery 物件。",
+ p:[0],ps:["RayGen"],pt:"系統對每個像素叫一次 RayGen shader，它呼叫 TraceRay()，把控制權交出去。"},
+{t:"2. 光線跟 TLAS 根盒子比：有撞到 → 往下走",mv:[200,128,225,128,"#4fc3f7"],show:["rP2","rPgo"],hl:["bRoot"],hw:"🟢 硬體（RT 單元）測 ray-box。沒撞到的話整個場景直接 Miss。",
+ q:[4],qt:"Proceed() 開始走訪。這段是硬體在跑，你的程式碼停在這一行等。",
+ p:[1],ps:["RayGen","（硬體走訪中）"],pt:"走訪由硬體／驅動處理，沒有任何你的 shader 在跑。"},
+{t:"3. 盒A 撞到 → 裡面是樹葉（半透明三角形）",mv:[225,128,262,128,"#4fc3f7"],show:["rP1","pLeaf"],hl:["bLeft"],hw:"三角形被標成「非不透明」：硬體不能自己決定算不算撞到，要回頭問 shader。",
+ q:[4,5],qt:"Proceed() 回傳 true，CandidateType = NON_OPAQUE_TRIANGLE。換「你的程式碼」判斷 alpha。",
+ p:[2],ps:["RayGen","AnyHit（樹葉）"],pt:"系統依 SBT 叫樹葉材質的 AnyHit shader，讓它判斷。"},
+{t:"4. 這一點是鏤空的 → 不算撞到，繼續走",mv:[262,128,410,128,"#4fc3f7"],show:["rP1","pLeaf","xLeaf"],hl:["bLeft"],hw:"alpha 測試失敗：光線穿過去。",
+ q:[5],qt:"AlphaPasses() = false → 不呼叫 Commit，回到 while 迴圈繼續 Proceed()。",
+ p:[2],ps:["RayGen","AnyHit → IgnoreHit()"],pt:"AnyHit 呼叫 IgnoreHit()，回到硬體繼續走訪。"},
+{t:"5. 盒B 撞到 → 金屬球（不透明）→ 硬體直接記下",mv:[410,128,424,128,"#4fc3f7"],show:["rP2","pHit"],hl:["bRight"],hw:"🟢 不透明三角形：硬體自己更新「目前最近的 t」，不用問任何人。",
+ q:[4],qt:"這一步不會回到你的程式碼，Proceed() 還在跑。",
+ p:[1],ps:["RayGen","（硬體走訪中）"],pt:"不透明幾何不會叫 AnyHit，硬體自己處理。"},
+{t:"6. 盒C（牆）比目前最近的命中還遠 → 整個跳過",mv:[424,128,605,128,"#9fb0c0"],show:["rP2","pHit","xWall"],hl:["bWall"],hw:"🟢 盒子的距離 > 已經找到的 t → 不用往裡面看。這就是 BVH 省時間的地方。",
+ q:[4],qt:"Proceed() 回傳 false：走訪結束。",
+ p:[1],ps:["RayGen","（硬體走訪結束）"],pt:"走訪結束，系統要決定叫 ClosestHit 還是 Miss。"},
+{t:"7. 確定最近的命中：金屬球 → 算顏色",mv:null,show:["rP2","pHit"],hl:[],hw:"兩邊拿到的結果一樣：t、重心座標、哪個 instance、哪個三角形。",
+ q:[7,8],qt:"你讀 CommittedStatus() = TRIANGLE_HIT，再用 InstanceID 自己 switch 到 METAL。",
+ p:[3],ps:["RayGen","ClosestHit（金屬）"],pt:"系統用 SBT 公式查到「金屬」hit group，叫它的 ClosestHit shader。"},
+{t:"8. 陰影光線：往燈問「有被擋嗎？」",mv:[425,125,438,40,"#81c784"],show:["rP2","pHit","rS"],hl:[],hw:"🟢 陰影只要知道有沒有被擋：設成全不透明＋第一個命中就停，全程硬體跑完，最便宜。",
+ q:[9],qt:"InShadow() 裡再開一個 RayQuery（FORCE_OPAQUE | ACCEPT_FIRST_HIT），一次 Proceed() 就結束 → 沒被擋，加上燈光。",
+ p:[1,5],ps:["RayGen","ClosestHit（金屬）","TraceRay(陰影) → Shadow Miss"],pt:"ClosestHit 裡再呼叫 TraceRay（陰影用的 miss index）。沒撞到 → Shadow Miss 設 visible=true。"},
+{t:"9. 反射：再射一條光",mv:[423,126,384,76,"#c792ea"],show:["rP2","pHit","rR"],hl:["bRoot"],hw:"新光線從命中點往反射方向出發，又是一次完整走訪。",
+ q:[10,2,3,4],qt:"沒有遞迴：更新 r 和權重 w，回到 for 迴圈頂端，再 TraceRayInline 一次。所有狀態都在同一支 shader 的變數裡。",
+ p:[1],ps:["RayGen","ClosestHit（金屬）","TraceRay(反射) …走訪中"],pt:"在 ClosestHit 裡遞迴呼叫 TraceRay（depth+1）。原本的狀態要存到堆疊，payload 越大越貴。"},
+{t:"10. 反射光什麼都沒撞到 → 天空",mv:[384,76,344,25,"#c792ea"],show:["rP2","pHit","rR"],hl:[],hw:"走訪結果：沒有命中。",
+ q:[7],qt:"CommittedStatus() = NOTHING → 加上天空顏色、break 跳出迴圈。",
+ p:[4],ps:["RayGen","ClosestHit（金屬）","Miss → 天空色"],pt:"系統叫 Miss shader，把天空色寫進子 payload，然後一層層回傳。"},
+{t:"11. 合成、寫回像素",mv:null,show:["rP2","pHit","rS","rR"],hl:[],hw:"最終顏色 = 金屬直接光 + 0.8 × 反射到的天空。兩種寫法算出來的畫面一模一樣。",
+ q:[12],qt:"同一支 shader 從頭跑到尾，最後寫 Output[px]。",
+ p:[0],ps:["RayGen ← 結果回來了"],pt:"堆疊一層層回到 RayGen，它寫 Output[px]。"}
+];
+const all=["rP1","rP2","rPgo","rS","rR","pHit","pLeaf","xWall","xLeaf"], boxes=["bRoot","bLeft","bRight","bWall"];
+const $=id=>document.getElementById(id); let i=0, timer=null;
+$("pStages").innerHTML=ST.map((s,k)=>`<span class="stg${k==1?' hw':''}" data-k="${k}">${s}</span>`).join("");
+function draw(){const s=S[i];
+ $("sNum").textContent=`第 ${i+1} / ${S.length} 步`; $("sTitle").textContent=s.t; $("hwNote").innerHTML=s.hw;
+ all.forEach(id=>$(id).style.display=s.show.includes(id)?"":"none");
+ boxes.forEach(id=>$(id).classList.toggle("hl",s.hl.includes(id)));
+ ["leaf","sphere","wall"].forEach(id=>$(id).classList.remove("dim"));
+ $("qCode").innerHTML=Q.map((l,k)=>`<span class="ln${s.q.includes(k)?' cur':''}">${l}</span>`).join("");
+ $("qTxt").textContent=s.qt; $("pTxt").textContent=s.pt;
+ document.querySelectorAll("#pStages .stg").forEach(e=>e.classList.toggle("cur",s.p.includes(+e.dataset.k)));
+ $("pStack").textContent=s.ps.length?s.ps.slice().reverse().map((x,k)=>(k?"  ":"▶ ")+x).join("\n"):"（還沒開始）";}
+let t0=0;
+function anim(){const ts=performance.now(),s=S[i],m=s.mv,pg=$("photonGlow"),ph=$("photon"),tr=$("trail");
+ if(!t0)t0=ts; const e=ts-t0;
+ boxes.forEach(id=>{const b=$(id); b.style.opacity=s.hl.includes(id)?(0.55+0.45*Math.sin(e/180)):"";});
+ if(m){const p=Math.min(1,e/1400), q=1-Math.pow(1-p,3), x=m[0]+(m[2]-m[0])*q, y=m[1]+(m[3]-m[1])*q;
+  [ph,pg].forEach(c=>{c.style.display="";c.setAttribute("cx",x);c.setAttribute("cy",y);c.setAttribute("fill",p<1?"#fff":m[4]);});
+  pg.setAttribute("r",10+3*Math.sin(e/120));
+  tr.style.display="";tr.setAttribute("x1",m[0]);tr.setAttribute("y1",m[1]);tr.setAttribute("x2",x);tr.setAttribute("y2",y);tr.setAttribute("stroke",m[4]);
+  all.forEach(id=>{if(s.show.includes(id))$(id).style.opacity=p<1?.3:1;});}
+ else{[ph,pg,tr].forEach(c=>c.style.display="none");all.forEach(id=>$(id).style.opacity=1);}
+ }
+setInterval(anim,30);
+function go(d){i=Math.max(0,Math.min(S.length-1,i+d));t0=0;draw();}
+$("sPrev").onclick=()=>go(-1); $("sNext").onclick=()=>go(1);
+$("sPlay").onclick=()=>{if(timer){clearInterval(timer);timer=null;$("sPlay").textContent="▶ 自動播放";return;}
+ if(i==S.length-1)i=-1; $("sPlay").textContent="⏸ 暫停"; timer=setInterval(()=>{if(i>=S.length-1){clearInterval(timer);timer=null;$("sPlay").textContent="▶ 自動播放";return;}go(1);},3200);};
+document.addEventListener("keydown",e=>{if(e.key=="ArrowRight")go(1);if(e.key=="ArrowLeft")go(-1);});
+draw();$("sPlay").click();})();
+</script>
+</section>
+
+<!-- ========== L2 ========== -->
+<section data-l="2">
+<h2><span class="tag">L2</span>共同的準備：加速結構（BLAS / TLAS）</h2>
+<div class="flow"><div>三角形網格</div><b>→</b><div>建 BLAS（每個模型一棵 BVH 樹）</div><b>→</b><div>放進 TLAS（整個場景：哪個模型、放哪、轉幾度）</div><b>→</b><div>Shader 對 TLAS 射光</div></div>
+<p>BVH 就是「一層層的盒子」：光先跟大盒子比，沒撞到整包跳過；撞到才往裡面的小盒子走，最後才測真正的三角形。這一步兩種寫法<b>完全一樣</b>。</p>
+</section>
+
+<section data-l="2">
+<h2><span class="tag">L2</span>工作流程比較</h2>
+<div class="cols">
+<div class="box q"><h3 class="rtq">RTQ 流程</h3>
+<div class="flow"><div>任何 shader<br>(compute / pixel)</div><b>→</b><div>TraceRayInline</div><b>→</b><div>while Proceed()<br>（自己處理候選命中）</div><b>→</b><div>讀 Committed 結果</div><b>→</b><div>自己 switch 材質<br>算顏色</div></div>
+<ul><li>沒有新的 pipeline，沿用原本的 compute / 繪圖流程</li><li>反射要再射？自己寫 <b>迴圈</b></li><li>所有材質邏輯在同一個 shader 裡（uber shader）</li></ul></div>
+<div class="box p"><h3 class="rtp">RTP 流程</h3>
+<div class="flow"><div>DispatchRays</div><b>→</b><div>RayGen shader</div><b>→</b><div>TraceRay</div><b>→</b><div>硬體走訪 BVH<br>(+ AnyHit / Intersection)</div><b>→</b><div>ClosestHit 或 Miss</div><b>→</b><div>結果放回 payload</div></div>
+<ul><li>要建 RT 專用的 pipeline（PSO）和 <b>Shader Binding Table（SBT）</b>：一張「哪個物體用哪個 shader」的表</li><li>反射可以在 ClosestHit 裡 <b>再呼叫 TraceRay</b>（遞迴）</li><li>每種材質一個小 shader，模組化</li></ul></div>
+</div>
+</section>
+
+<section data-l="2">
+<h2><span class="tag">L2</span>優缺點</h2>
+<div class="cols">
+<div class="box q"><h3 class="rtq">RTQ</h3>
+<ul class="pros"><li>上手簡單，不用 SBT、不用新 pipeline</li><li>能插進現有的 compute / pixel pass（混合渲染最常用）</li><li>簡單可見性查詢（陰影、AO）開銷低</li><li>編譯快、除錯直覺（就是一般 shader）</li></ul>
+<ul class="cons"><li>材質多時要自己寫大 switch，GPU 執行緒容易分歧（divergence）</li><li>沒有遞迴，多次反彈要自己寫迴圈和狀態</li><li>uber shader 暫存器壓力大，同時能跑的執行緒變少</li><li>驅動比較難幫你重新排序光線</li></ul></div>
+<div class="box p"><h3 class="rtp">RTP</h3>
+<ul class="pros"><li>材質 / 物件多時，SBT 讓 shader 模組化、好維護</li><li>驅動能排程、甚至重排光線（如 SER）來減少分歧</li><li>支援遞迴、Callable shader，寫路徑追蹤自然</li><li>AnyHit / Intersection 由系統在走訪中呼叫</li></ul>
+<ul class="cons"><li>設定複雜：RT PSO、root signature、SBT 對齊</li><li>pipeline 編譯慢，shader 多時更明顯</li><li>shader 之間切換有額外開銷（payload 進出、堆疊）</li><li>遞迴深度和 stack size 要算清楚</li></ul></div>
+</div>
+</section>
+
+<!-- ========== L3 ========== -->
+<section data-l="3">
+<h2><span class="tag">L3</span>API 對照</h2>
+<table>
+<tr><th></th><th class="rtq">RTQ</th><th class="rtp">RTP</th></tr>
+<tr><td>DirectX</td><td>DXR 1.1：<code>RayQuery&lt;FLAGS&gt;</code>、<code>TraceRayInline</code></td><td>DXR 1.0：<code>DispatchRays</code>、<code>TraceRay</code>、state object</td></tr>
+<tr><td>Vulkan</td><td><code>VK_KHR_ray_query</code>（GLSL <code>rayQueryEXT</code>）</td><td><code>VK_KHR_ray_tracing_pipeline</code>、<code>vkCmdTraceRaysKHR</code></td></tr>
+<tr><td>Metal</td><td><code>intersector</code>（在任意 kernel 裡）</td><td>intersection function tables + visible function tables（概念相近）</td></tr>
+<tr><td>在哪呼叫</td><td>任何 shader stage</td><td>RayGen / ClosestHit / Miss（有限制）</td></tr>
+<tr><td>Shader 種類</td><td>就你自己那一支</td><td>RayGen、Miss、ClosestHit、AnyHit、Intersection、Callable</td></tr>
+<tr><td>材質分派</td><td>自己 <code>switch(materialID)</code></td><td>SBT 依 instance / geometry 查表</td></tr>
+<tr><td>遞迴</td><td>無，寫迴圈</td><td>有，<code>MaxTraceRecursionDepth</code></td></tr>
+</table>
+</section>
+
+<section data-l="3">
+<h2><span class="tag">L3</span>虛擬碼：同一件事兩種寫法（陰影＋一次反射）</h2>
+<div class="cols">
+<div><h3 class="rtq">RTQ（一個 compute shader 包到底）</h3>
+<pre><code><span class="kw">for each</span> pixel:
+  ray = camera_ray(pixel)
+  color = 0; weight = 1
+  <span class="kw">for</span> bounce <span class="kw">in</span> 0..MAX_BOUNCE:      <span class="cm">// 用迴圈取代遞迴</span>
+    hit = <span class="fn">query_closest</span>(scene, ray)
+    <span class="kw">if</span> !hit: color += weight * sky(ray); <span class="kw">break</span>
+    <span class="kw">switch</span> hit.material:             <span class="cm">// 自己分派材質</span>
+      <span class="kw">case</span> METAL: ...
+      <span class="kw">case</span> GLASS: ...
+      <span class="kw">case</span> DIFFUSE: ...
+    <span class="kw">if</span> !<span class="fn">query_any</span>(scene, shadow_ray(hit, light)):
+      color += weight * direct_light(hit)
+    weight *= hit.reflectance
+    ray = reflect_ray(hit)
+  write(pixel, color)</code></pre></div>
+<div><h3 class="rtp">RTP（拆成好幾支 shader）</h3>
+<pre><code><span class="cm">// RayGen：每個 pixel 一次</span>
+<span class="fn">raygen</span>():
+  payload = {color:0, depth:0}
+  <span class="fn">TraceRay</span>(scene, camera_ray(pixel), payload)
+  write(pixel, payload.color)
+
+<span class="cm">// Miss：沒撞到東西</span>
+<span class="fn">miss</span>(payload): payload.color = sky(ray)
+
+<span class="cm">// ClosestHit：每種材質各一支，SBT 決定叫哪支</span>
+<span class="fn">closesthit_metal</span>(payload, attribs):
+  lit = <span class="fn">TraceRay</span>(shadow_ray, ShadowPayload)  <span class="cm">// 影子</span>
+  c = lit ? direct_light() : 0
+  <span class="kw">if</span> payload.depth &lt; MAX:
+    sub = {depth: payload.depth+1}
+    <span class="fn">TraceRay</span>(reflect_ray, sub)            <span class="cm">// 遞迴</span>
+    c += reflectance * sub.color
+  payload.color = c</code></pre></div>
+</div>
+</section>
+
+<section data-l="3">
+<h2><span class="tag">L3</span>真正的 HLSL</h2>
+<h3 class="rtq">RTQ — DXR 1.1 inline</h3>
+<pre><code>RaytracingAccelerationStructure Scene : <span class="kw">register</span>(t0);
+
+<span class="kw">bool</span> <span class="fn">InShadow</span>(float3 p, float3 toLight, float dist)
+{
+    <span class="cm">// 只要知道「有沒有被擋」：視為不透明、第一個命中就停 → 可以全程跑在硬體上</span>
+    RayQuery&lt;RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH&gt; q;
+    RayDesc r; r.Origin = p; r.Direction = toLight; r.TMin = 1e-3; r.TMax = dist;
+    q.<span class="fn">TraceRayInline</span>(Scene, RAY_FLAG_NONE, 0xFF, r);
+    q.<span class="fn">Proceed</span>();                          <span class="cm">// 全不透明：一次就跑完</span>
+    <span class="kw">return</span> q.<span class="fn">CommittedStatus</span>() == COMMITTED_TRIANGLE_HIT;
+}
+
+<span class="kw">bool</span> <span class="fn">ClosestHit</span>(RayDesc r, <span class="kw">out</span> Hit h)
+{
+    RayQuery&lt;RAY_FLAG_NONE&gt; q;
+    q.<span class="fn">TraceRayInline</span>(Scene, RAY_FLAG_NONE, 0xFF, r);
+    <span class="kw">while</span> (q.<span class="fn">Proceed</span>())                   <span class="cm">// 有半透明（alpha test）時會停下來問你</span>
+    {
+        <span class="kw">if</span> (q.<span class="fn">CandidateType</span>() == CANDIDATE_NON_OPAQUE_TRIANGLE &amp;&amp;
+            <span class="fn">AlphaPasses</span>(q.<span class="fn">CandidateInstanceID</span>(), q.<span class="fn">CandidateTriangleBarycentrics</span>()))
+            q.<span class="fn">CommitNonOpaqueTriangleHit</span>();    <span class="cm">// = RTP 的 AnyHit 做的事</span>
+    }
+    <span class="kw">if</span> (q.<span class="fn">CommittedStatus</span>() != COMMITTED_TRIANGLE_HIT) <span class="kw">return false</span>;
+    h.t    = q.<span class="fn">CommittedRayT</span>();
+    h.bary = q.<span class="fn">CommittedTriangleBarycentrics</span>();
+    h.inst = q.<span class="fn">CommittedInstanceID</span>();      <span class="cm">// 用它查材質表 → 自己 switch</span>
+    h.prim = q.<span class="fn">CommittedPrimitiveIndex</span>();
+    <span class="kw">return true</span>;
+}</code></pre>
+
+<h3 class="rtp">RTP — DXR 1.0 pipeline</h3>
+<pre><code><span class="kw">struct</span> Payload { float3 color; uint depth; };
+
+[shader(<span class="st">"raygeneration"</span>)]
+<span class="kw">void</span> <span class="fn">RayGen</span>()
+{
+    uint2 px = DispatchRaysIndex().xy;
+    RayDesc r = <span class="fn">CameraRay</span>(px);
+    Payload p = { 0.xxx, 0 };
+    <span class="fn">TraceRay</span>(Scene, RAY_FLAG_NONE, 0xFF,
+             0,  <span class="cm">// RayContributionToHitGroupIndex  ┐</span>
+             1,  <span class="cm">// MultiplierForGeometryContribution ├ 這三個數字決定 SBT 查哪一格</span>
+             0,  <span class="cm">// MissShaderIndex                  ┘</span>
+             r, p);
+    Output[px] = float4(p.color, 1);
+}
+
+[shader(<span class="st">"miss"</span>)]
+<span class="kw">void</span> <span class="fn">Miss</span>(<span class="kw">inout</span> Payload p) { p.color = <span class="fn">Sky</span>(WorldRayDirection()); }
+
+[shader(<span class="st">"anyhit"</span>)]       <span class="cm">// 只有非不透明幾何才會被叫</span>
+<span class="kw">void</span> <span class="fn">AlphaTest</span>(<span class="kw">inout</span> Payload p, BuiltInTriangleIntersectionAttributes a)
+{ <span class="kw">if</span> (!<span class="fn">AlphaPasses</span>(InstanceID(), a.barycentrics)) IgnoreHit(); }
+
+[shader(<span class="st">"closesthit"</span>)]
+<span class="kw">void</span> <span class="fn">MetalHit</span>(<span class="kw">inout</span> Payload p, BuiltInTriangleIntersectionAttributes a)
+{
+    float3 pos = WorldRayOrigin() + WorldRayDirection() * RayTCurrent();
+    float3 n   = <span class="fn">Normal</span>(InstanceID(), PrimitiveIndex(), a.barycentrics);
+    float3 c   = <span class="fn">Direct</span>(pos, n);                   <span class="cm">// 裡面可以再 TraceRay 問影子</span>
+    <span class="kw">if</span> (p.depth &lt; MAX_DEPTH) {                   <span class="cm">// ≤ MaxTraceRecursionDepth</span>
+        Payload sub = { 0.xxx, p.depth + 1 };
+        RayDesc rr = { pos, 1e-3, reflect(WorldRayDirection(), n), 1e30 };
+        <span class="fn">TraceRay</span>(Scene, RAY_FLAG_NONE, 0xFF, 0, 1, 0, rr, sub);
+        c += 0.8 * sub.color;
+    }
+    p.color = c;
+}</code></pre>
+<p class="note">CPU 端（RTP 才有）：建 <code>D3D12_STATE_OBJECT_DESC</code>（DXIL library + hit group + shader config 設 payload 大小 + pipeline config 設遞迴深度）→ 取每支 shader 的 identifier → 照對齊（32 / 64 bytes）寫進 SBT buffer → <code>DispatchRays</code> 時給 RayGen / Miss / HitGroup 三段 SBT 的位址與 stride。<br>
+RTQ 不需要這些，只要把 TLAS 當 SRV 綁上去就能用。</p>
+</section>
+
+<!-- ========== L4 ========== -->
+<section data-l="4">
+<h2><span class="tag">L4</span>底層：硬體到底做了什麼</h2>
+<div class="flow"><div>Ray 發出</div><b>→</b><div>BVH 節點測試<br>(ray-box)</div><b>→</b><div>葉節點：ray-triangle</div><b>→</b><div>不透明？直接更新最近 t</div><b>→</b><div>非不透明 / 程序幾何？<br>回 shader 問</div><b>→</b><div>走訪結束</div><b>→</b><div>Closest / Miss</div></div>
+<ul>
+<li><b>NVIDIA RT Core、Intel RTU</b>：BVH 走訪和三角形測試都在固定功能硬體裡。只有遇到非不透明或程序幾何時，才把控制權交回 shader（RTP 叫 AnyHit / Intersection；RTQ 則讓 <code>Proceed()</code> 回傳 true）。</li>
+<li><b>AMD RDNA2 / RDNA3（例如你的 RX 6600 XT）</b>：硬體只加速 <code>ray-box</code> / <code>ray-triangle</code> 的相交指令；<b>走訪迴圈和堆疊是 shader 程式自己跑的</b>（驅動幫你產生）。所以在 AMD 上，「RTQ 也是一般 shader」這件事很接近真實硬體行為，RTQ 常常不比 RTP 慢，有時更快。</li>
+<li><b>行動 GPU（Arm Immortalis、部分 Adreno）</b>：普遍以 ray query 為主，Vulkan 上 RTP 不一定支援。</li>
+</ul>
+</section>
+
+<section data-l="4">
+<h2><span class="tag">L4</span>效能的關鍵：分歧（divergence）和排程</h2>
+<div class="cols">
+<div class="box q"><h3 class="rtq">RTQ 的效能特性</h3>
+<ul>
+<li>32/64 條光線（一個 warp / wave）同步前進。有的撞到玻璃、有的撞到金屬 → <code>switch</code> 的每個分支都要輪流跑，其他執行緒閒著。</li>
+<li>uber shader 用的暫存器是「所有分支的最大值」→ occupancy 下降，延遲比較藏不住。</li>
+<li>可以手動緩解：先把命中結果寫進 buffer，依材質 <b>排序 / 分桶</b>，再分批著色（wavefront path tracing）。</li>
+<li>陰影 / AO 這種 <code>ACCEPT_FIRST_HIT</code> + 全不透明的查詢，沒有任何 shader 回呼，是最便宜的光追。</li>
+</ul></div>
+<div class="box p"><h3 class="rtp">RTP 的效能特性</h3>
+<ul>
+<li>驅動知道每條光要去哪支 shader，可以 <b>重新打包</b>同材質的光線一起執行。</li>
+<li><b>SER（Shader Execution Reordering）</b>：NVIDIA Ada 起的 <code>NvReorderThread</code>，DXR 1.2 的 <code>HitObject</code> + <code>MaybeReorderThread</code> 已經標準化，讓你在著色前明確要求重排。</li>
+<li>代價：shader 間呼叫要把 payload 和活著的變數 <b>存進堆疊（spill）</b>，payload 越大越慢 → payload 盡量小。</li>
+<li>遞迴深度會直接決定每條執行緒的 stack 記憶體；能用迴圈就別用深遞迴（RayGen 裡做 bounce 迴圈是常見寫法）。</li>
+</ul></div>
+</div>
+</section>
+
+<section data-l="4">
+<h2><span class="tag">L4</span>實務選擇與混用</h2>
+<table>
+<tr><th>用途</th><th>常見做法</th><th>原因</th></tr>
+<tr><td>光追陰影、AO</td><td class="rtq">RTQ（在 deferred lighting 的 compute pass 裡）</td><td>只問可見性，沒有材質分歧</td></tr>
+<tr><td>反射（光滑表面）</td><td>兩者皆可；材質少用 RTQ</td><td>一次反彈，分歧可控</td></tr>
+<tr><td>GI / 路徑追蹤</td><td class="rtp">RTP + SER，或 RTQ + 自己做 wavefront 排序</td><td>多次反彈、材質多，分歧是主要瓶頸</td></tr>
+<tr><td>大量 alpha-test 植被</td><td>兩者都要非不透明處理；盡量標成 opaque、用 OMM（opacity micromap）</td><td>每次回 shader 都很貴</td></tr>
+</table>
+<p class="note">很多引擎是 <b>混用</b>：陰影和 AO 用 RTQ，反射和 GI 用 RTP。兩者共用同一份 TLAS，所以混用沒有額外的場景成本。</p>
+</section>
+
+<section data-l="4">
+<h2><span class="tag">L4</span>給初學工程師的檢查清單</h2>
+<ol>
+<li>先用 <b>RTQ 做光追陰影</b>：只要建 BLAS / TLAS，再加一個函式，最快看到成果。</li>
+<li>確認 BLAS 的 <code>OPAQUE</code> flag 有設好：不必要的 AnyHit 是常見效能殺手。</li>
+<li>需要多種材質、多次反彈時，再評估 RTP：先看 profiler 裡 RTQ 版本的 divergence 和 occupancy。</li>
+<li>RTP 的 SBT：record 大小要對齊、index 公式要算對（<code>RayContribution + MultiplierForGeometry × GeometryIndex + InstanceContribution</code>），錯了常常是「畫面全黑但不會 crash」。</li>
+<li>payload 保持小、遞迴深度設最小值；能在 RayGen 寫迴圈就不要深遞迴。</li>
+</ol>
+</section>
+</main>
+<footer>🌊 Nami 整理 · 2026-12-16 · 參考：Microsoft DirectX Raytracing spec（DXR 1.0 / 1.1 / 1.2）、Khronos Vulkan Ray Tracing（VK_KHR_ray_tracing_pipeline、VK_KHR_ray_query）、各家 GPU 架構白皮書。各 API 細節以官方規格為準。</footer>
+<script>
+const btns=[...document.querySelectorAll('#lv button')];
+function setL(l){btns.forEach(b=>b.classList.toggle('on',+b.dataset.l===l));
+document.querySelectorAll('section[data-l]').forEach(s=>s.classList.toggle('hide',+s.dataset.l>l));
+try{localStorage.setItem('rtlv',l)}catch(e){}}
+btns.forEach(b=>b.onclick=()=>setL(+b.dataset.l));
+setL(+(localStorage.getItem('rtlv')||4));
+</script>
+</body>
+</html>

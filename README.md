@@ -4,7 +4,7 @@ GPU 架構與 AI 模型的互動學習筆記。每一頁都是單一 HTML 檔，
 
 🌐 **線上瀏覽：<https://ryansoq.github.io/study/>**
 
-**快速目錄**：[從 Work-item 到 SM](https://ryansoq.github.io/study/) · [SIMT 分支機制](https://ryansoq.github.io/study/SIMT_COND.html) · [GPU 為什麼要 structured control flow](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) · [Transformer 解剖](https://ryansoq.github.io/study/Transformer%20.html) · [Attention 與全連接層](https://ryansoq.github.io/study/Attention_vs_FC.html) · [Transformer 與矩陣差別](https://ryansoq.github.io/study/Transformer_vs_Matrix.html) · [「它」指的是誰？](https://ryansoq.github.io/study/Who_is_It_Attention.html) · [大力出奇蹟：Scaling Law](https://ryansoq.github.io/study/Scaling_Law.html) · [梯度爆炸](https://ryansoq.github.io/study/Gradient_Explosion.html)
+**快速目錄**：[從 Work-item 到 SM](https://ryansoq.github.io/study/) · [SIMT 分支機制](https://ryansoq.github.io/study/SIMT_COND.html) · [GPU 為什麼要 structured control flow](https://ryansoq.github.io/study/GPU%20why%20to%20use%20structured%20control%20flow.html) · [Transformer 解剖](https://ryansoq.github.io/study/Transformer%20.html) · [Attention 與全連接層](https://ryansoq.github.io/study/Attention_vs_FC.html) · [Transformer 與矩陣差別](https://ryansoq.github.io/study/Transformer_vs_Matrix.html) · [「它」指的是誰？](https://ryansoq.github.io/study/Who_is_It_Attention.html) · [大力出奇蹟：Scaling Law](https://ryansoq.github.io/study/Scaling_Law.html) · [梯度爆炸](https://ryansoq.github.io/study/Gradient_Explosion.html) · [光追 RTQ vs RTP](https://ryansoq.github.io/study/RayTracing_RTQ_vs_RTP.html)
 
 ## 頁面
 
@@ -19,6 +19,7 @@ GPU 架構與 AI 模型的互動學習筆記。每一頁都是單一 HTML 檔，
 | **「它」指的是誰？** | 用「有一隻貓，它在吃」一步步手算：純矩陣 x·W 看不到別的詞、固定混詞矩陣 M 只記位置（句子變長就錯）、Attention 用 query/key 依內容找「活的名詞」（貓拿 0.94，長句仍 0.86）；可切換短句／長句 | [開啟](https://ryansoq.github.io/study/Who_is_It_Attention.html) |
 | **大力出奇蹟：Scaling Law** | 模型、資料、算力三個旋鈕；loss 是冪律不是線性（log-log 才是直線）；Kaplan 2020 偏重放大模型、Chinchilla 2022 改成每參數約 20 token；可拖動 N、D 的互動圖；套到 nami-lm（資料只有建議量 1/300）；大力出奇蹟的限制 | [開啟](https://ryansoq.github.io/study/Scaling_Law.html) |
 | **梯度爆炸：為什麼現在的模型很少炸？** | 梯度是一長串連乘（0.9 和 1.1 的 100 次方差上億倍）；七道防線：殘差、pre-norm、初始化、Adam、梯度裁剪、warmup、bf16；可拉倍率與層數、開關殘差與裁剪的互動圖；大模型仍有的 loss spike 與 QK-norm、z-loss、回檔重來；套到 nami-lm 的設定與 numpy-grad 裁剪 bug | [開啟](https://ryansoq.github.io/study/Gradient_Explosion.html) |
+| **光線追蹤：Ray Query (RTQ) vs Ray Tracing Pipeline (RTP)** | L1–L4 四層深度切換：小白比喻 → 流程與優缺點 → DXR / Vulkan / Metal 對照、虛擬碼與 HLSL → RT Core vs AMD RDNA2、divergence、SER、混用策略；12 步光線動畫：同一條光穿過樹葉、撞球、陰影、反射，同步顯示 RTQ 跑到哪一行、RTP 叫了哪支 shader 與呼叫堆疊 | [開啟](https://ryansoq.github.io/study/RayTracing_RTQ_vs_RTP.html) |
 
 ### 舊版
 
